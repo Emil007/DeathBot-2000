@@ -163,6 +163,63 @@ test("F16 kept: band/redName history-name does NOT suppress a fresh human withou
   assert.strictEqual(bind.length, 0);
 });
 
+test("redName same source+name already posted -> bound (Denis-Ivanov-Duplikat), not reposted", () => {
+  const denis = entry("en:/wiki/Denis_Ivanov", {
+    lang: "en",
+    text: "Denis Ivanov, Russian pianist.",
+    redName: true,
+    listUrl: "https://en.wikipedia.org/wiki/Deaths_in_2026",
+    isHuman: false,
+  });
+  const bySource = new Map([["denisivanov", new Set(["https://en.wikipedia.org/wiki/Deaths_in_2026"])]]);
+  const { post, bind } = planAnnouncements([denis], {
+    qids: new Set(),
+    humanNames: new Set(),
+    humanNamesBySource: bySource,
+  });
+  assert.strictEqual(post.length, 0, "Rotlink-Person aus derselben Quelle darf nicht erneut gepostet werden");
+  assert.ok(
+    bind.some((b) => b.loserId === denis.id && b.winnerId === denis.id && b.reason === "name-history-redsame"),
+    "gleiche Quelle+Name wird als name-history-redsame gebunden"
+  );
+});
+
+test("redName same name but DIFFERENT source -> still posted (F16, Namensvetter aus anderer Quelle)", () => {
+  const denis = entry("en:/wiki/Denis_Ivanov2", {
+    lang: "en",
+    text: "Denis Ivanov, Russian photographer.",
+    redName: true,
+    listUrl: "https://en.wikipedia.org/wiki/Deaths_in_2026",
+    isHuman: false,
+  });
+  const bySource = new Map([["denisivanov", new Set(["https://fr.wikipedia.org/wiki/Deaths_in_2026"])]]);
+  const { post, bind } = planAnnouncements([denis], {
+    qids: new Set(),
+    humanNames: new Set(),
+    humanNamesBySource: bySource,
+  });
+  assert.strictEqual(post.length, 1, "Namensvetter aus anderer Quelle bleibt frei (F16)");
+  assert.strictEqual(bind.length, 0);
+});
+
+test("redName same source but different name -> posted (andere Person, gleiche Liste)", () => {
+  const other = entry("en:/wiki/Other_Person", {
+    lang: "en",
+    text: "Other Person, artist.",
+    redName: true,
+    listUrl: "https://en.wikipedia.org/wiki/Deaths_in_2026",
+    isHuman: false,
+  });
+  const bySource = new Map([["denisivanov", new Set(["https://en.wikipedia.org/wiki/Deaths_in_2026"])]]);
+  const { post, bind } = planAnnouncements([other], {
+    qids: new Set(),
+    humanNames: new Set(),
+    humanNamesBySource: bySource,
+  });
+  assert.strictEqual(post.length, 1, "andere Person auf derselben Liste wird gepostet");
+  assert.strictEqual(bind.length, 0);
+});
+
 test("QID announced more than 14 days ago stays in recentAnnouncedQids and stamps qid-history", () => {
   const fs = require("fs");
   const os = require("os");

@@ -108,8 +108,19 @@ function planAnnouncements(entries, history) {
       continue;
     }
     const nk = normName(deathBrief.personNameFromText(e.text));
-    // Regel 4: Nicht-Mensch/redName nur posten, wenn der Name keinem Menschen
-    // aus diesem Batch entspricht (kein history-Namensabgleich — siehe oben).
+    // F16-Tradeoff bewusst: historische Nicht-Personen-(Band-)Namen dürfen echte
+    // Tote NICHT verschlucken, daher KEIN pauschaler history.humanNames-Abgleich
+    // hier. ABER: eine Rotlink-Person (kein eigener Artikel), die aus DERSELBEN
+    // Quelle (listUrl) bereits gepostet wurde, ist ein echtes Poll-Duplikat — sie
+    // wird gebunden, statt jede 15-min-Runde erneut gemeldet zu werden. Der
+    // History-Namen-Zusatz bindet also immer an die identische Herkunfts-URL und
+    // kann daher nie einen echten Tod mit Namensvetter verschlucken (F16 bleibt).
+    const histBySource = (history && history.humanNamesBySource) || new Map();
+    const srcSet = nk ? histBySource.get(nk) : null;
+    if (e.redName && srcSet && srcSet.has(e.listUrl || "")) {
+      bind.push({ loserId: e.id, winnerId: e.id, reason: "name-history-redsame" });
+      continue;
+    }
     if (nk && postedHumanNames.has(nk)) {
       const winner = postedHumanNames.get(nk);
       bind.push(

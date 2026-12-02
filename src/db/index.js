@@ -1940,12 +1940,14 @@ function recentAnnouncedQids() {
  * Die Normalisierung (NFD, Akzent-Strip, Suffix) passiert an der Abrufstelle im
  * Poll mit dem canonical normName/personNameFromText, weil die DB das Wiki-Modul
  * nicht laden darf (zyklische Abhängigkeit).
+ * Liefert zusätzlich die url je Zeile, damit der Poll Quell-gebundene
+ * Rotlink-Deduplikation (humanNamesBySource) aufbauen kann.
  */
 function recentAnnouncedNames() {
   const rows = db
-    .prepare("SELECT name FROM announced_deaths WHERE name IS NOT NULL AND TRIM(name) != ''")
+    .prepare("SELECT name, url FROM announced_deaths WHERE name IS NOT NULL AND TRIM(name) != ''")
     .all();
-  return rows.map((r) => r.name);
+  return rows.map((r) => ({ name: r.name, url: r.url }));
 }
 
 function seedAllWikiSeen(entries) {

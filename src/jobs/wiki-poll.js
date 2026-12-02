@@ -201,20 +201,32 @@ function qidHistory() {
  * dieses Set gebunden — Personen MIT QID laufen über qidHistory (Pass 1a), und
  * Band/redName/isHuman-null-Fälle bleiben unangetastet (F16: kein Verschlucken
  * von echten Toten durch eine frühere Nicht-Personen-Karte).
+ *
+ * Gibt zusätzlich humanNamesBySource zurück (normName -> Set<listUrl>): für
+ * Rotlink-Personen (redName) wird im Dedup (Pass 2) an die identische
+ * Herkunfts-URL gebunden statt pauschal an den Namen — so werden echte
+ * Rotlink-Duplikate aus derselben Quelle (z.B. Denis Ivanov jede Poll-Runde)
+ * gestoppt, ohne Namensvetter aus anderen Quellen zu verschlucken (F16).
  */
 function nameHistory() {
   const names = new Set();
+  const bySource = new Map(); // normName -> Set<listUrl>
   const raw =
     typeof db.recentAnnouncedNames === "function"
       ? (db.recentAnnouncedNames() || [])
       : [];
-  for (const rawName of raw) {
-    const personName = deathBrief.personNameFromText(rawName);
+  for (const { name, url } of raw) {
+    const personName = deathBrief.personNameFromText(name);
     if (!personName) continue;
     const key = announceDedup.normName(personName);
-    if (key) names.add(key);
+    if (!key) continue;
+    names.add(key);
+    // Quelle je Eintrag merken (url ist für redName die Listen-URL)
+    const src = url || "";
+    if (!bySource.has(key)) bySource.set(key, new Set());
+    bySource.get(key).add(src);
   }
-  return names;
+  return { humanNames: names, humanNamesBySource: bySource };
 }
 
 function canAutoBook(celeb) {
@@ -944,7 +956,8 @@ async function runWikiPollInner(client, config, { mode = "live" } = {}) {
       const resolvable = candidates.filter((e) => !deferredIds.has(e.id));
       await resolveBriefs(resolvable, config);
 
-      const history = { qids: qidHistory(), humanNames: nameHistory() };
+      const nh = nameHistory();
+      const history = { qids: qidHistory(), ...nh };
       const { post, bind, defer } = announceDedup.planAnnouncements(resolvable, history);
       for (const d of defer) {
         console.log(
