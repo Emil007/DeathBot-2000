@@ -70,13 +70,24 @@ function planAnnouncements(entries, history) {
     qids.add(qid);
   }
 
-  // 1b) Menschen ohne QID: werden gepostet (kein QID-Dedup), Name für Nicht-Mensch-Match merken.
+  // 1b) Menschen ohne QID: werden gepostet, falls der Name NICHT bereits in der
+  // Historien-Namensliste steht (no-QID-Dedup gegen schon gepostete echte
+  // Personen). Ist er es, wird der Kandidat gebunden (nicht erneut gepostet).
+  // F16-gehärtet: das Set enthält nur kanonische Personennamen (über
+  // personNameFromText) — ein Band/redName/ein isHuman-null-Kandidat wird hier
+  // nie angetastet.
+  const historyNames = new Set(history?.humanNames || []);
   const soloHumans = [];
   for (const e of entries) {
     if (e.resolved?.error) continue;
     if (e.resolved?.qid && e.resolved?.isHuman === true) continue; // in 1a
     if (e.resolved?.isHuman !== true) continue;
     const nk = normName(deathBrief.personNameFromText(e.text));
+    if (nk && historyNames.has(nk)) {
+      // Person ohne QID wurde bereits in einer früheren Runde gepostet → binden
+      bind.push({ loserId: e.id, winnerId: e.id, reason: "name-history" });
+      continue;
+    }
     if (nk) postedHumanNames.set(nk, e);
     soloHumans.push(e);
   }

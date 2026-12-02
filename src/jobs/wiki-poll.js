@@ -193,6 +193,30 @@ function qidHistory() {
   return new Set(rows.map((r) => r.qid));
 }
 
+/**
+ * Normalisierte Namen aller bereits angekündigten Personen (ohne Zeitfenster),
+ * im selben Kanon wie announce-dedup.normName(personNameFromText(name)).
+ *
+ * Nur echte Menschen (isHuman === true) ohne Wikidata-QID werden im Dedup gegen
+ * dieses Set gebunden — Personen MIT QID laufen über qidHistory (Pass 1a), und
+ * Band/redName/isHuman-null-Fälle bleiben unangetastet (F16: kein Verschlucken
+ * von echten Toten durch eine frühere Nicht-Personen-Karte).
+ */
+function nameHistory() {
+  const names = new Set();
+  const raw =
+    typeof db.recentAnnouncedNames === "function"
+      ? (db.recentAnnouncedNames() || [])
+      : [];
+  for (const rawName of raw) {
+    const personName = deathBrief.personNameFromText(rawName);
+    if (!personName) continue;
+    const key = announceDedup.normName(personName);
+    if (key) names.add(key);
+  }
+  return names;
+}
+
 function canAutoBook(celeb) {
   return !!celeb && Number(celeb.wiki_confirmed) === 1 && Number(celeb.exclude_from_auto) === 0;
 }
@@ -920,7 +944,7 @@ async function runWikiPollInner(client, config, { mode = "live" } = {}) {
       const resolvable = candidates.filter((e) => !deferredIds.has(e.id));
       await resolveBriefs(resolvable, config);
 
-      const history = { qids: qidHistory(), humanNames: new Set() };
+      const history = { qids: qidHistory(), humanNames: nameHistory() };
       const { post, bind, defer } = announceDedup.planAnnouncements(resolvable, history);
       for (const d of defer) {
         console.log(

@@ -109,6 +109,60 @@ test("normName strips [xx] suffix", () => {
   assert.strictEqual(normName("Claudette Soares [pt]"), "claudettesoares");
 });
 
+test("human without QID already in history-name -> bound, not reposted", () => {
+  const denis = entry("en:/wiki/Denis_Ivanov", {
+    lang: "en",
+    text: "Denis Ivanov, 45, Russian figure skater.",
+    qid: null,
+    isHuman: true,
+  });
+  const { post, bind } = planAnnouncements([denis], {
+    qids: new Set(),
+    humanNames: new Set(["denisivanov"]), // normName der bereits geposteten Karte
+  });
+  assert.strictEqual(post.length, 0, "bereits geposteter Name (kein QID) darf nicht erneut gepostet werden");
+  assert.ok(
+    bind.some((b) => b.loserId === denis.id && b.winnerId === denis.id && b.reason === "name-history"),
+    "No-QID-Mensch wird als name-history gebunden"
+  );
+});
+
+test("human without QID and fresh name -> still posted", () => {
+  const fresh = entry("en:/wiki/Fresh_Name", {
+    lang: "en",
+    text: "Fresh Name, 60, botanist.",
+    qid: null,
+    isHuman: true,
+  });
+  const { post, bind } = planAnnouncements([fresh], {
+    qids: new Set(),
+    humanNames: new Set(["denisivanov", "someoneelse"]),
+  });
+  assert.strictEqual(post.length, 1, "unbekannter Name ohne QID wird gepostet");
+  assert.strictEqual(post[0].id, "en:/wiki/Fresh_Name");
+  assert.strictEqual(bind.length, 0);
+});
+
+test("F16 kept: band/redName history-name does NOT suppress a fresh human without QID", () => {
+  // historyNames enhält einen Nicht-Personen-Namen-Volltext (Band) — ein echter
+  // Mensch mit demselben normalisierten Namen darf NICHT verschluckt werden.
+  // Der Band-Fall bleibt so: history-Namen werden nur für echte Menschen mit
+  // isHuman===true OHNE QID geprüft — und auch dann nur gegen kanonische Person
+  // namen. Ein redName/band-Kandidat ist hier nicht in der Schleife.
+  const band = entry("de:/wiki/The_Pack_(Band)", {
+    lang: "de",
+    text: "Young L, US-amerikanischer Rapper",
+    redName: true,
+    isHuman: false,
+  });
+  const { post, bind } = planAnnouncements([band], {
+    qids: new Set(),
+    humanNames: new Set(["youngl"]),
+  });
+  assert.strictEqual(post.length, 1, "Band-Karte wird trotz history-Name gepostet (F16)");
+  assert.strictEqual(bind.length, 0);
+});
+
 test("QID announced more than 14 days ago stays in recentAnnouncedQids and stamps qid-history", () => {
   const fs = require("fs");
   const os = require("os");

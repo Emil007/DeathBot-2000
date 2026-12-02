@@ -1934,6 +1934,20 @@ function recentAnnouncedQids() {
   return new Set(rows.map((r) => r.qid));
 }
 
+/**
+ * Rohe "name"-Texte aller jemals angekündigten Zeilen (ohne Zeitfenster) —
+ * dieselbe fensterlose Menge wie recentAnnouncedQids, nur für die Namens-Spur.
+ * Die Normalisierung (NFD, Akzent-Strip, Suffix) passiert an der Abrufstelle im
+ * Poll mit dem canonical normName/personNameFromText, weil die DB das Wiki-Modul
+ * nicht laden darf (zyklische Abhängigkeit).
+ */
+function recentAnnouncedNames() {
+  const rows = db
+    .prepare("SELECT name FROM announced_deaths WHERE name IS NOT NULL AND TRIM(name) != ''")
+    .all();
+  return rows.map((r) => r.name);
+}
+
 function seedAllWikiSeen(entries) {
   const tx = db.transaction((list) => {
     for (const e of list) {
@@ -2360,6 +2374,7 @@ module.exports = {
   markWikiAnnounced,
   recentAnnouncedIdentities,
   recentAnnouncedQids,
+  recentAnnouncedNames,
   seedAllWikiSeen,
   repairAnnouncedBursts,
   countJunkAnnouncements,
