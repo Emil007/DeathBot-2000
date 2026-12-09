@@ -97,33 +97,83 @@ async function trySend(msg, content, useReply) {
  * Jeder Chunk hat einen eigenen try. Bei 429: 2s warten, genau ein neuer
  * Versuch, dann der nächste Chunk. Gesendete Seiten bleiben stehen.
  */
+/**
+ * Jeder Chunk hat einen eigenen try. Bei 429: 2s warten, genau ein neuer
+ * Versuch, dann der nächste Chunk. Gesendete Seiten bleiben stehen.
+ *
+ * Sicherheitsnetz: Ein übergebener String darf nie die 2000-Zeichen-Grenze
+ * einer Nachricht überschreiten, sonst lehnt Discord die GANZE Nachricht ab
+ * (Error 50035 Invalid Form Body) statt sie abzuschneiden — passiert z.B.
+ * beim 2027-Entwurf in `!liste` mit 50 Namen (jeder Zeile hat einen langen
+ * Wikipedia-Link). Darum wird jeder String hier nochmal an Zeilengrenzen
+ * auf <= ~1800 Zeichen zerteilt, BEVOR er gesendet wird.
+ */
+function splitForDiscord(content, max = 1800) {
+  const parts = [];
+  const raw = String(content ?? "");
+  if (!raw) return parts;
+  if (raw.length <= max) {
+    parts.push(raw);
+    return parts;
+  }
+  let body = "";
+  for (const line of raw.split("\n")) {
+    let piece = line;
+    // Einzelzeile größer als max: hart kappen, nie mitten in eine Rich-URL
+    // (spitze Klammern) schneiden, wenn möglich.
+    while (piece.length > max) {
+      // An der letzten `>` (URL-Ende) vor max schneiden, sonst davor.
+      const cut = piece.lastIndexOf(">", max);
+      if (cut > 0 && cut <= max) {
+        parts.push(piece.slice(0, cut + 1));
+        piece = piece.slice(cut + 1);
+      } else {
+        parts.push(piece.slice(0, max));
+        piece = piece.slice(max);
+      }
+    }
+    if (piece) {
+      const next = body === "" ? piece : `${body}\n${piece}`;
+      if (body !== "" && next.length > max) {
+        parts.push(body);
+        body = piece;
+      } else {
+        body = next;
+      }
+    }
+  }
+  if (body) parts.push(body);
+  return parts;
+}
+
 async function sendChunks(msg, chunks) {
   const failed = [];
   let replied = false;
   for (let i = 0; i < chunks.length; i++) {
-    const page = i + 1;
-    const content = chunks[i];
-    if (!content) continue;
-    const send = async () => {
-      await trySend(msg, content, !replied);
-      replied = true;
-    };
-    try {
-      await send();
-      continue;
-    } catch (err) {
-      if (!is429(err)) throw err;
-    }
-    await sleep(RETRY_DELAY_MS);
-    try {
-      await send();
-    } catch (err) {
-      if (!is429(err)) throw err;
-      failed.push(page);
+    for (const sub of splitForDiscord(chunks[i])) {
+      const content = sub;
+      if (!content) continue;
+      const send = async () => {
+        await trySend(msg, content, !replied);
+        replied = true;
+      };
+      try {
+        await send();
+        continue;
+      } catch (err) {
+        if (!is429(err)) throw err;
+      }
+      await sleep(RETRY_DELAY_MS);
+      try {
+        await send();
+      } catch (err) {
+        if (!is429(err)) throw err;
+        failed.push(`Seite ${i + 1}`);
+      }
     }
   }
   if (!failed.length) return;
-  const notice = failed.map((n) => `Seite ${n} ist nicht raus (Discord-Limit).`).join("\n");
+  const notice = failed.map((n) => `${n} ist nicht raus (Discord-Limit).`).join("\n");
   try {
     await trySend(msg, notice, !replied);
   } catch (err) {
@@ -360,6 +410,7 @@ const cmd = {
 module.exports = cmd;
 module.exports.sendChunks = sendChunks;
 module.exports.chunkLines = chunkLines;
+module.exports.splitForDiscord = splitForDiscord;
 module.exports.replyText = replyText;
 module.exports.sanitizeDisplayName = sanitizeDisplayName;
 module.exports.mentionOpts = mentionOpts;

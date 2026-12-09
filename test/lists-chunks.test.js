@@ -135,6 +135,38 @@ describe("M15 lists and chunks", { concurrency: false }, () => {
     ]);
     assert.ok(h.sent.some((c) => c.includes("Seite 2")));
     assert.strictEqual(h.attempts.filter((c) => c === "PAGE-2").length, 2);
+
+  test("splitForDiscord: 50-name draft block is split so no chunk exceeds 2000 chars", () => {
+    const lines = [];
+    for (let i = 1; i <= 50; i++) {
+      lines.push(
+        `${i}. **Name ${i}** (42) · <https://en.wikipedia.org/wiki/Name_${i}_(Disambiguation)>`
+      );
+    }
+    const big = `**📋 Dein 2027-Entwurf** (Start 2027-01-01 — noch offen)\n${lines.join("\n")}`;
+    assert.ok(big.length > 2000, "fixture must exceed the 2000-char limit");
+    const parts = liste.splitForDiscord(big);
+    assert.ok(parts.length >= 2, "is split into multiple messages");
+    for (const p of parts) {
+      assert.ok(p.length <= 2000, `chunk too long: ${p.length}`);
+    }
+    const joined = parts.join("\n");
+    // Alle 50 Einträge sind vollständig erhalten (kein Eintrag mitten in URL abgeschnitten):
+    assert.strictEqual((joined.match(/\. \*\*/g) || []).length, 50);
+  });
+
+  test("splitForDiscord: paren URLs do not get cut mid-link", () => {
+    const line =
+      "8. **Chris Johnson running back** (41) · <https://en.wikipedia.org/wiki/Chris_Johnson_(running_back)>";
+    // Einzelzeile > max aber < 2000: bleibt als ganze Zeile erhalten
+    const parts = liste.splitForDiscord(line, 50);
+    assert.ok(parts.length >= 1);
+    for (const p of parts) {
+      assert.ok(p.length <= 2000, `chunk too long: ${p.length}`);
+      // Kein Teil darf mit einem offenen '<' enden (URL-Ende zerstört)
+      assert.ok(!p.endsWith("<"), "must not end with open angle bracket");
+    }
+  });
   });
 
   test("worst case: second chunk throws, third is sent, send order is counted", async () => {
