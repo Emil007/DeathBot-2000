@@ -28,7 +28,7 @@ You don’t need to run the wiki poller. To join the **next** season:
 1. **Be able to see the announce channel** — that’s the eligibility check.
 2. Send the bot a **direct message** with your picks: names, one per line or `;`-separated. Max **50** per submission; paste more and the rest is truncated (and you’re told).
 3. The bot links each name to **Wikipedia** itself and shows you your list. If a name is ambiguous (two people), it offers a picker.
-4. Tweak until done: `entfernen 3`, `ändern 3 Neuer Name`, then `fertig` / `done` to freeze. `unlock` reopens a frozen list until the season starts.
+4. Tweak until done: `entfernen <Nr>` (mehrere auf einmal: `entfernen 3 12 24` oder `entfernen 3,12,24`), `ändern 3 Neuer Name`, then `fertig` / `done` to freeze. `unlock` reopens a frozen list until the season starts.
 5. If one of your picks dies **before** the season starts, the bot DMs you a heads-up — swap the name while you still can.
 
 Player-facing commands:
@@ -148,6 +148,7 @@ Non-admins may **see** admin slash commands in Discord’s picker (Discord limit
 | `DAILY_SUMMARY_HOUR` | Daily digest (`9`) |
 | `DEATH_CONFIRM_DAYS` | Days before a hit is locked (`7`) |
 | `MAX_PICKS_PER_PLAYER` | Max names per player list (whole draft, across DMs) (`50`) |
+| `WIKI_DAILY_QUOTA` | Wikipedia lookups per player per calendar day (`40`; raise for long lists) |
 | `USER_AGENT` | Wikipedia User-Agent (own repo + contact recommended) |
 | `CUSTOM_PHRASES` | `no` / `mix` / `only` (+ `data/custom_phrases.txt`) |
 | `PHRASES_BANK` | Built-in roast bank: **`new`** (default, ~241 gemeine Sätze) / `old` (legacy 542) / `custom` |
