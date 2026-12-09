@@ -135,6 +135,7 @@ describe("M15 lists and chunks", { concurrency: false }, () => {
     ]);
     assert.ok(h.sent.some((c) => c.includes("Seite 2")));
     assert.strictEqual(h.attempts.filter((c) => c === "PAGE-2").length, 2);
+  });
 
   test("splitForDiscord: 50-name draft block is split so no chunk exceeds 2000 chars", () => {
     const lines = [];
@@ -177,7 +178,6 @@ describe("M15 lists and chunks", { concurrency: false }, () => {
     }
     const joined = parts.join("\n");
     assert.strictEqual((joined.match(/\. \*\*/g) || []).length, 30);
-  });
   });
 
   test("worst case: second chunk throws, third is sent, send order is counted", async () => {
