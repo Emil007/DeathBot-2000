@@ -1641,6 +1641,38 @@ function applyDeath(celebId, opts = {}) {
   })(celebId, opts);
 }
 
+/**
+ * Nach einem Merge (falsche Person X in richtige Y aufgelöst): die von X auf Y
+ * übernommenen Todes-Awards wieder zurückbuchen und löschen. Y lebt weiter
+ * (is_alive bleibt 1) — nur die Fehl-Gutschrift vom (verwechselten) Toten X
+ * wird rückgängig gemacht und der Widerruf angestoßen.
+ */
+function revokeMergedDeath(celebId) {
+  return db.transaction(() => {
+    const celeb = db.prepare("SELECT * FROM celebs WHERE id = ?").get(celebId);
+    if (!celeb) return null;
+    const season = getActiveSeason();
+    const awards = db
+      .prepare("SELECT * FROM death_awards WHERE celeb_id = ? AND season_id = ?")
+      .all(celebId, season.id);
+    for (const a of awards) {
+      db.prepare("UPDATE players SET base_points = base_points - ? WHERE id = ?").run(
+        a.points,
+        a.player_id
+      );
+    }
+    db.prepare("DELETE FROM death_awards WHERE celeb_id = ? AND season_id = ?").run(
+      celebId,
+      season.id
+    );
+    db.prepare("UPDATE celebs SET retract_pending = 1 WHERE id = ?").run(celebId);
+    return {
+      celeb: db.prepare("SELECT * FROM celebs WHERE id = ?").get(celebId),
+      awards,
+    };
+  })();
+}
+
 function retractDeath(celebId) {
   return db.transaction(() => {
     const celeb = db.prepare("SELECT * FROM celebs WHERE id = ?").get(celebId);
@@ -2429,6 +2461,7 @@ module.exports = {
   getWinnersForCeleb,
   applyDeath,
   retractDeath,
+  revokeMergedDeath,
   listUnannouncedDeaths,
   markDeathAnnounced,
   listPendingRetractions,

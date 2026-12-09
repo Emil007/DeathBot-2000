@@ -41,6 +41,7 @@ Player-facing commands:
 | `/players` | Who’s in the game |
 | `/help` | Command help |
 | `/gregg` *(admin, als Slash `/admin-post`)* | Post eine Nachricht als der Bot: an einen Kanal (`/admin-post channel:#kanal`) oder als DM an einen User (`/admin-post user:@wer`) — auch per ID (`channel_id`/`user_id`) und Prefix (`!admin-post` / `!gregg <id> <text>`) |
+| `/relink` *(admin)* | Korrigiert eine fälschlich zugeordnete Person: setzt den richtigen Wikipedia-Artikel/QID, hängt Picks + Punkte um („das ist nicht X, sondern Y") und macht einen falschen Todesfall rückgängig |
 
 When a pick dies, winners are pinged in the deathpool channel. Points = **`max(1, 100 − age at season start)`** (younger = more points). The bot double-checks dedup/link quality before posting (no double-cards for DE/EN duplicates, no swallowed deaths).
 
