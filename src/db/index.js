@@ -1377,6 +1377,85 @@ function markAnnouncedDeathWarned(seasonId, playerId, celebId) {
   ).run(seasonId, playerId, celebId);
 }
 
+/**
+ * Vor-Start-Tode in OFFENEN Drafts (pick_draft_entries, announced-Saison):
+ * Einträge, deren zugeordneter Celeb vor dem Saisonstart gestorben ist.
+ * Match über qid und/oder wiki_norm — unabhängig davon, ob der Draft schon
+ * finalisiert wurde (picks) oder noch offen ist.
+ *
+ * Liefert pro Eintrag: entry_id, draft_id, player_id, user_discord_id,
+ * raw(aufgelöster) Name, celeb name + died_at. Genau wie bei finalisierten
+ * Picks wird nur je (season, player, celeb) einmal gewarnt (pick_death_warnings).
+ */
+function getAnnouncedDraftPreStartDeathsUnwarned(seasonId) {
+  const season = db.prepare("SELECT * FROM seasons WHERE id = ?").get(seasonId);
+  if (!season || season.live !== 0) return [];
+  const start = season.start_date;
+  return db
+    .prepare(
+      `SELECT e.id AS entry_id, e.draft_id, d.player_id,
+              u.discord_user_id AS user_discord_id,
+              e.raw_name, e.resolved_name, e.qid, e.wiki_norm,
+              c.id AS celeb_id, c.name AS celeb_name, c.died_at AS celeb_died_at,
+              w.season_id AS warned_season
+       FROM pick_draft_entries e
+       JOIN pick_drafts d ON d.id = e.draft_id
+       LEFT JOIN players u ON u.id = d.player_id
+       LEFT JOIN celebs c
+         ON (
+           (e.qid IS NOT NULL AND c.wikidata_id = e.qid)
+           OR
+           (e.qid IS NULL AND e.wiki_norm IS NOT NULL AND c.wiki_url_norm = e.wiki_norm)
+         )
+       LEFT JOIN pick_death_warnings w
+         ON w.season_id = d.season_id AND w.player_id = d.player_id AND w.celeb_id = c.id
+       WHERE d.season_id = ?
+         AND c.is_alive = 0
+         AND (
+           (c.died_at IS NOT NULL AND c.died_at < ?)
+           OR
+           (c.died_at IS NULL AND c.death_detected_at IS NOT NULL AND c.death_detected_at < ?)
+         )
+         AND w.season_id IS NULL`
+    )
+    .all(seasonId, start, start);
+}
+
+/** Draft-Eintrag (und optional dessen Warn-Marke) entfernen. */
+function removeDraftEntryByDeath(entryId, seasonId, playerId, celebId) {
+  return db.transaction(() => {
+    if (celebId != null) {
+      db.prepare(
+        `INSERT OR IGNORE INTO pick_death_warnings (season_id, player_id, celeb_id)
+         VALUES (?, ?, ?)`
+      ).run(seasonId, playerId, celebId);
+    }
+    const row = db.prepare("SELECT draft_id FROM pick_draft_entries WHERE id = ?").get(entryId);
+    const info = db.prepare("DELETE FROM pick_draft_entries WHERE id = ?").run(entryId);
+    if (info.changes > 0) resetUnlinkedAck(row?.draft_id);
+    return info.changes > 0;
+  })();
+}
+
+/**
+ * Zu Lebzeiten prüfen: Ist ein roher Name bereits einem toten Celeb in der
+ * announced-Saison zugeordnet (über qid/wiki_norm einer verknüpften Zeile)?
+ * Wird beim Hinzufügen neuer Namen aufgerufen, um Tote sofort abzulehnen.
+ * Liefert den Namen des bereits verstorbenen Celebs (oder null).
+ */
+function deadCelebForDraftIdentity(qid, wikiNorm) {
+  if (!qid && !wikiNorm) return null;
+  const row = db
+    .prepare(
+      `SELECT c.name, c.died_at FROM celebs c
+       WHERE c.is_alive = 0
+         AND ((? IS NOT NULL AND c.wikidata_id = ?) OR (? IS NOT NULL AND c.wiki_url_norm = ?))
+       LIMIT 1`
+    )
+    .get(qid || null, qid || null, wikiNorm || null, wikiNorm || null);
+  return row || null;
+}
+
 function getAliveCelebsForAuto() {
   return db
     .prepare(
@@ -2311,6 +2390,9 @@ module.exports = {
   getAnnouncedSeasonPicksForPlayer,
   getAnnouncedPreStartDeathsUnwarned,
   markAnnouncedDeathWarned,
+  getAnnouncedDraftPreStartDeathsUnwarned,
+  removeDraftEntryByDeath,
+  deadCelebForDraftIdentity,
   seasonReview,
   seasonLiveReview,
   setPickAgeAtPick,

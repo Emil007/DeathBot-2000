@@ -225,6 +225,18 @@ function clearAckForEntry(entryId) {
   if (row) setDraftAck(row.draft_id, false);
 }
 
+/** Eintrag löschen (Reject-Pfad: tote Person), Draff-Ack dabei zurücksetzen. */
+function removeDraftEntryQuietly(entryId) {
+  const row = db
+    .getDb()
+    .prepare("SELECT draft_id FROM pick_draft_entries WHERE id = ?")
+    .get(entryId);
+  if (row) {
+    db.getDb().prepare("DELETE FROM pick_draft_entries WHERE id = ?").run(entryId);
+    setDraftAck(row.draft_id, false);
+  }
+}
+
 function setLinked(entryId, fields) {
   db.setDraftEntryLinked(entryId, fields);
   if (fields && fields.clearIdentity) {
@@ -1334,6 +1346,32 @@ async function resolvePendingSynchronous(ctx, channel, userId, season, draftId, 
               linkStatus,
               resolvedName: proposal.title || null,
             });
+            // Bereits Verstorbene sofort ablehnen: Die aufgelöste Person ist in
+            // der DB als tot markiert (z.B. über die 2026-Wiki-Scans). Für die
+            // announced-Saison bringen sie 0 Punkte — Eintrag zurück in den
+            // Resolver-Input setzen und den Spieler per DM informieren.
+            const dead = db.deadCelebForDraftIdentity(proposal.qid, proposal.wikiNorm);
+            if (dead) {
+              removeDraftEntryQuietly(e.id);
+              const diedAt = dead.died_at ? ` (${dead.died_at})` : "";
+              if (channel.send) {
+                await channel
+                  .send({
+                    content: [
+                      `🪦 **${showName(dead.name || e.raw_name)}${diedAt}** — die Person ist bereits verstorben und kam nicht auf die Liste.`,
+                      `Schick einen anderen Namen; tote Tipps zählen für Saison **${season.year}** nicht.`,
+                    ].join("\n"),
+                    ...mentionOpts(),
+                  })
+                  .catch(() => {});
+              }
+              await logEvent(ctx.client, ctx.config, {
+                kind: "pick-reject-dead",
+                summary: `Verstorbene abgelehnt + Eintrag gelöscht: ${showName(dead.name || e.raw_name)} (Saison ${season.year})`,
+                userId,
+              }).catch(() => {});
+              continue;
+            }
           } else {
             setLinked(e.id, {
               linkStatus,
@@ -1388,7 +1426,6 @@ async function warnAnnouncedPreStartDeaths(ctx) {
   const season = db.getAnnouncedSeason();
   if (!season || season.live !== 0) return 0;
   const rows = db.getAnnouncedPreStartDeathsUnwarned(season.id);
-  if (!rows.length) return 0;
   let sent = 0;
   let failed = 0;
   for (const r of rows) {
@@ -1427,10 +1464,52 @@ async function warnAnnouncedPreStartDeaths(ctx) {
       }).catch(() => {});
     }
   }
-  if (rows.length) {
+
+  // Offene DRAFTS (noch nicht mit \`fertig\` eingefroren): ein Celebtod vor dem
+  // Saisonstart entfernt die Zeile aus dem Entwurf und meldet sich per DM — der
+  // Spieler soll einen Ersatz nennen, statt den Verstorbenen mitzuschleppen.
+  const drafts = db.getAnnouncedDraftPreStartDeathsUnwarned(season.id);
+  for (const r of drafts) {
+    let dmOk = false;
+    try {
+      if (r.user_discord_id) {
+        const user = await ctx.client.users.fetch(r.user_discord_id);
+        const name = showName(r.celeb_name);
+        const start = season.start_date || "Saisonstart";
+        await user.send({
+          content: [
+            `⚠️ **${name}** ist vor dem Saisonstart **${season.year}** gestorben (${r.celeb_died_at || "Datum unklar"}).`,
+            `Ich hab den Eintrag von deiner Liste gelöscht — schick mir einen Ersatznamen. Geht bis **${start}**.`,
+          ].join("\n"),
+          ...mentionOpts(),
+        });
+        dmOk = true;
+        sent++;
+      } else {
+        dmOk = true; // keinen DM-Ziel-User: löschen trotzdem
+      }
+    } catch (e) {
+      failed++;
+      console.warn("[pick] draft death-warn DM failed", r.celeb_name, e.message);
+      logError(ctx.client, ctx.config, e, {
+        where: "draft death-warn DM " + r.celeb_name,
+        userId: String(r.user_discord_id),
+      }).catch(() => {});
+    }
+    if (dmOk) {
+      try {
+        db.removeDraftEntryByDeath(r.entry_id, season.id, r.player_id, r.celeb_id);
+      } catch (e) {
+        failed++;
+        console.warn("[pick] draft death-warn remove failed", r.celeb_name, e.message);
+      }
+    }
+  }
+  const total = rows.length + drafts.length;
+  if (total) {
     await logEvent(ctx.client, ctx.config, {
       kind: "pick-death-warn",
-      summary: `${sent} Pre-Start-Todes-DM(s) gesendet (${failed} fehlgeschlagen, ${rows.length} Fälle) — Saison ${season.year}`,
+      summary: `${sent} Pre-Start-Todes-DM(s) gesendet (${failed} fehlgeschlagen, ${total} Fälle) — Saison ${season.year}`,
     }).catch(() => {});
   }
   return sent;

@@ -374,3 +374,63 @@ test("main applies the process timezone before openDb and the client disables me
   assert.ok(body.includes("allowedMentions: { parse: [] }"));
   assert.ok(!src.includes("Fehler: ${"));
 });
+
+// ---- Admin-Nachricht als Gregg (/gregg) ----
+
+test("/gregg postet als DM an einen User", async () => {
+  const cmd = loadCommands().get("gregg");
+  assert.ok(cmd, "gregg command registered");
+  assert.strictEqual(cmd.admin, true, "admin only");
+  assert.ok(cmd.options.some((o) => o.name === "channel"), "has channel option");
+
+  const dms = [];
+  const ctx = {
+    config,
+    client: {
+      channels: { fetch: async () => null }, // kein Channel-Treffer -> user
+      users: {
+        fetch: async (id) => ({
+          id,
+          send: async (payload) => { dms.push(typeof payload === "string" ? payload : payload.content); return null; },
+        }),
+      },
+    },
+  };
+  const replies = [];
+  const msg = { reply: async (p) => replies.push(typeof p === "string" ? p : p.content) };
+
+  await cmd.run(ctx, ["u:g", "Erinnerung: deine Liste passt nicht."], msg);
+  assert.strictEqual(dms.length, 1, "DM gesendet");
+  assert.match(dms[0], /Erinnerung: deine Liste passt nicht\./);
+  assert.match(replies.join("\n"), /gregg hat gepostet/i, "Admin bekommt Bestätigung");
+});
+
+test("/gregg postet in einen Channel", async () => {
+  const cmd = loadCommands().get("gregg");
+  assert.ok(cmd);
+  const sent = [];
+  const ctx = {
+    config,
+    client: {
+      channels: {
+        fetch: async (id) => ({ id, isTextBased: () => true, send: async (p) => { sent.push(p); return null; } }),
+      },
+      users: { fetch: async () => null },
+    },
+  };
+  const replies = [];
+  const msg = { reply: async (p) => replies.push(typeof p === "string" ? p : p.content) };
+  await cmd.run(ctx, ["c:1029384756", "Just checking in."], msg);
+  assert.strictEqual(sent.length, 1, "Channel-Nachricht gesendet");
+  assert.match(sent[0], /Just checking in\./);
+  assert.match(replies.join("\n"), /gepostet/i);
+});
+
+test("/gregg ohne Ziel zeigt Usage", async () => {
+  const cmd = loadCommands().get("gregg");
+  const ctx = { config, client: { channels: { fetch: async () => null }, users: { fetch: async () => null } } };
+  const replies = [];
+  const msg = { reply: async (p) => replies.push(typeof p === "string" ? p : p.content) };
+  await cmd.run(ctx, ["999", ""], msg);
+  assert.match(replies.join("\n"), /gregg/i, "Usage erwähnt den Befehl");
+});

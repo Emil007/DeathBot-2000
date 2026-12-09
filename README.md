@@ -29,7 +29,7 @@ You don’t need to run the wiki poller. To join the **next** season:
 2. Send the bot a **direct message** with your picks: names, one per line or `;`-separated. Max **50** per submission; paste more and the rest is truncated (and you’re told).
 3. The bot links each name to **Wikipedia** itself and shows you your list. If a name is ambiguous (two people), it offers a picker.
 4. Tweak until done: `entfernen <Nr>` (mehrere auf einmal: `entfernen 3 12 24` oder `entfernen 3,12,24`), `ändern 3 Neuer Name`, then `fertig` / `done` to freeze. `unlock` reopens a frozen list until the season starts.
-5. If one of your picks dies **before** the season starts, the bot DMs you a heads-up — swap the name while you still can.
+5. If one of your picks dies **before** the season starts, the bot DMs you a heads-up and **removes the entry from your draft** — send a replacement name. Names that are already dead are rejected on the spot when you try to add them.
 
 Player-facing commands:
 
@@ -40,6 +40,7 @@ Player-facing commands:
 | `/celebs` | All celebs in the pool (alive / dead) |
 | `/players` | Who’s in the game |
 | `/help` | Command help |
+| `/gregg` *(admin)* | Post a message as Gregg to a channel **or** a DM to a user |
 
 When a pick dies, winners are pinged in the deathpool channel. Points = **`max(1, 100 − age at season start)`** (younger = more points). The bot double-checks dedup/link quality before posting (no double-cards for DE/EN duplicates, no swallowed deaths).
 

@@ -1409,3 +1409,87 @@ test("DM: `entfernen 1 1` entfernt durch Dedup nicht doppelt", async () => {
   assert.strictEqual(res, true);
   assert.strictEqual(db.listDraftEntries(draft.id).length, 0, "eindeutige Einträge einmal entfernt");
 });
+
+// ---- Vor-Start-Tod im offenen Draft: löschen + DM ----
+
+test("Pre-Start-Tod im offenen Draft -> Eintrag wird gelöscht + User per DM informiert", async () => {
+  const season = db.getAnnouncedSeason();
+  const pid = db
+    .getDb()
+    .prepare("INSERT INTO players (display_name, discord_user_id, base_points) VALUES ('DraftDead','draftdead-user','0')")
+    .run().lastInsertRowid;
+  const draft = db.getOrCreateDraft(pid, season.id);
+  db.addDraftNames(draft.id, ["Gestorben Frueh", "Lebendiger Typ"]);
+  const entries = db.listDraftEntries(draft.id);
+  const todEntry = entries.find((e) => e.raw_name === "Gestorben Frueh");
+  // Celeb ist längst tot (vor 2027-Start) und mit dem Eintrag verknüpft:
+  const cid = db
+    .getDb()
+    .prepare(
+      "INSERT INTO celebs (name, name_key, wikidata_id, wiki_url, wiki_url_norm, is_alive, died_at, wiki_confirmed) VALUES ('Gestorben Frueh','gestorbenfrueh','QGest','https://en.wikipedia.org/wiki/Gestorben_Frueh','en:gestorben_frueh',0,'2026-11-01',1)"
+    )
+    .run().lastInsertRowid;
+  db.setDraftEntryLinked(todEntry.id, {
+    wikiUrl: "https://en.wikipedia.org/wiki/Gestorben_Frueh",
+    wikiNorm: "en:gestorben_frueh",
+    qid: "QGest",
+    proposedAge: null,
+    linkStatus: "linked",
+    resolvedName: "Gestorben Frueh",
+  });
+
+  const dms = [];
+  const ctx = {
+    config: { ...loadConfig(), channelLog: "" },
+    client: {
+      users: {
+        fetch: async (id) => ({
+          id,
+          send: async (payload) => { if (String(id) === "draftdead-user") dms.push(payload); return null; },
+        }),
+      },
+    },
+  };
+  const sent = await assistant.warnAnnouncedPreStartDeaths(ctx);
+  assert.strictEqual(dms.length, 1, "genau eine DM an den Draft-Spieler");
+
+  const after = db.listDraftEntries(draft.id).map((e) => e.raw_name);
+  assert.ok(!after.includes("Gestorben Frueh"), "toter Eintrag wurde aus dem Draft entfernt");
+  assert.ok(after.includes("Lebendiger Typ"), "lebender Eintrag bleibt stehen");
+  assert.match(String(dms[0].content ?? ""), /löscht|gelöscht/i, "DM sagt, dass gelöscht wurde");
+  assert.match(String(dms[0].content ?? ""), /Gestorben Frueh/i, "DM nennt den Namen");
+
+  // Idempotenz: erneuter Aufruf liefert nichts (Warn-Marke gesetzt)
+  const again = await assistant.warnAnnouncedPreStartDeaths(ctx);
+  assert.strictEqual(again, 0, "keine zweite DM/kein erneutes Löschen");
+});
+
+test("deadCelebForDraftIdentity findet toten Celeb über qid", () => {
+  const dead = db.deadCelebForDraftIdentity("QGest", null);
+  assert.ok(dead, "toter Celeb über qid gefunden");
+  assert.strictEqual(String(dead.died_at).length >= 10, true, "died_at vorhanden");
+  const alive = db.deadCelebForDraftIdentity("QSparkles", null);
+  assert.strictEqual(alive, null, "unbekannter/lebender qid -> null");
+});
+
+test("removeDraftEntryByDeath markiert Warnung und löscht Eintrag", () => {
+  const season = db.getAnnouncedSeason();
+  const pid = db
+    .getDb()
+    .prepare("INSERT INTO players (display_name, discord_user_id, base_points) VALUES ('RmDead','rmdead-user','0')")
+    .run().lastInsertRowid;
+  const draft = db.getOrCreateDraft(pid, season.id);
+  db.addDraftNames(draft.id, ["Zu Entfernender"]);
+  const entry = db.listDraftEntries(draft.id)[0];
+  const cid = db
+    .getDb()
+    .prepare("INSERT INTO celebs (name, name_key, wikidata_id, is_alive, died_at, wiki_confirmed) VALUES ('Zu Entfernender','zuentfernender','QZu',0,'2026-10-10',1)")
+    .run().lastInsertRowid;
+
+  const ok = db.removeDraftEntryByDeath(entry.id, season.id, pid, cid);
+  assert.strictEqual(ok, true, "Eintrag gelöscht");
+  assert.strictEqual(db.listDraftEntries(draft.id).length, 0, "Draft leer");
+  // Warn-Marke gesetzt -> Pre-Start-Query liefert nichts mehr
+  const still = db.getAnnouncedDraftPreStartDeathsUnwarned(season.id);
+  assert.ok(!still.some((r) => r.celeb_id === cid), "gewarnt/toter Draft-Eintrag kommt nicht erneut");
+});
