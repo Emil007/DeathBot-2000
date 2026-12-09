@@ -250,6 +250,9 @@ async function main() {
   const config = loadConfig();
   // M1: TZ setzen, bevor openDb das Saison-Jahr aus der lokalen Zeit ableitet.
   require("./db/time").applyProcessTimezone(config);
+  // Wiki-Gate-Quota aus der Config übernehmen, BEVOR der Pick-Assistent
+  // (Modul-Load) das Gate referenziert.
+  require("./wiki/gate").setWikiDailyQuota(config.wikiDailyQuota);
   db.openDb(config);
 
   const client = new Client({

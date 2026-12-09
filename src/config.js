@@ -90,6 +90,11 @@ function loadConfig() {
     // Warnung beim Lock, wenn deutlich weniger Namen als erwartet auf der Liste
     // sind (z.B. 3 statt 50). Nur Warnung + Bestätigung, kein harter Block.
     minPicksPerPlayer: intEnv("MIN_PICKS_PER_PLAYER", 3),
+    // Wie viele Wikipedia-Auflösungen ein Spieler pro Kalendertag bekommt.
+    // Der "komm morgen wieder"-Quota (Gate nur im In-Memory-Counter, kein
+    // Persistieren). Privat-Instanz: 40/User/Tag ist bei einer vollen 50er-
+    // Liste (inkl. Fehler/Änderungen) zu knapp → über env steuerbar.
+    wikiDailyQuota: intEnv("WIKI_DAILY_QUOTA", 40),
     deathConfirmDays: intEnv("DEATH_CONFIRM_DAYS", 7),
     nightlyFullScrapeHour: intEnv("NIGHTLY_FULL_SCRAPE_HOUR", 3),
     userAgent: optional(

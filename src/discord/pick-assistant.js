@@ -23,7 +23,7 @@ const { resolveAdminTarget } = require("./admin-notify");
 const { logEvent, logError } = require("./log");
 
 const DONE_RE = /^(fertig|done|end|liste fertig)$/i;
-const REMOVE_RE = /^entfern\w*\s+(\d+)$/i;
+const REMOVE_RE = /^entfern\w*\s+([\d\s,;]+)$/i;
 const CHANGE_RE = /^(?:änder\w*|aender\w*|change)\s+(\d+)\s+(.+)$/i;
 const UNKNOWN_CMD_RE = /^\s*(?:änder\w*|aender\w*|aendr\w*|entfern\w*|link\w*|falsch\w*|nein\w*|wrong\w*|chang\w*|remove\w*|unlock\w*|fertig\w*|done\w*|end\w*)(?:\s+\d+\s+.+|\s+\d+)$/i;
 // „öffnen“ ist kein Befehl mehr (M12). unlock und entsperren bleiben.
@@ -381,7 +381,7 @@ function draftEmbed(entries, season, draftStatus = "draft") {
       : "Schick Namen: eine Zeile, ein `;` oder ` - `. Ein Komma trennt nicht (`Meier, Müller` ist eine Person).",
     draftStatus === "finalized"
       ? "`unlock` öffnet die Liste wieder · danach erneut `fertig`"
-      : "`entfernen 3` · `ändern 3 Neuer Name` · `fertig` oder `done`, wenn die Liste stimmt.",
+      : "`entfernen 3 12 24` · `ändern 3 Neuer Name` · `fertig` oder `done`, wenn die Liste stimmt.",
   ];
   if (draftStatus !== "finalized") {
     intro.push("`falsch 3` · `link 3 <URL>`");
@@ -394,17 +394,42 @@ function draftEmbed(entries, season, draftStatus = "draft") {
     embed.setDescription([...intro, ...lines].join("\n"));
   } else {
     embed.setDescription(intro.join("\n"));
-    const per = 12;
-    for (let start = 0; start < lines.length; start += per) {
-      const chunkLines = lines.slice(start, start + per);
-      const n0 = start + 1;
-      const n1 = Math.min(start + per, lines.length);
-      const value = chunkLines.join("\n");
+    // Discord: Embed-Feld-Wert max 1024 Zeichen. Hart bei 1024 zu schneiden
+    // reißt mitten im Wikipedia-URL ab — Discord rendert den Rest als rohen
+    // Link („man sieht den Link statt des Namens“). Darum pro Feld an der
+    // letzten VOLLSTÄNDIGEN Zeile (max 10 pro Feld) kappen und den Rest in
+    // weitere Felder legen, statt mitten im Text zu schneiden.
+    const MAX_FIELD = 1024;
+    const MAX_PER_FIELD = 10;
+    let idx = 0;
+    let fieldNo = 1;
+    while (idx < lines.length) {
+      const take = [];
+      let len = 0;
+      for (let j = 0; j < MAX_PER_FIELD && idx + j < lines.length; j++) {
+        const line = lines[idx + j];
+        const add = (take.length ? "\n" : "") + line;
+        if (take.length && len + add.length > MAX_FIELD) break;
+        take.push(line);
+        len += add.length;
+        idx++;
+      }
+      if (!take.length) {
+        // Einzelzeile >1024 (praktisch unmöglich): Anzeige-Teil ohne Wiki-Part
+        // kappen, nie mitten in den URL schneiden.
+        const plain = lines[idx].replace(/\s*— \[Wiki\].*$/u, "");
+        take.push(plain.length > MAX_FIELD - 1 ? plain.slice(0, MAX_FIELD - 1) + "…" : plain);
+        idx++;
+      }
+      const n0 = idx - take.length + 1;
+      const n1 = idx;
       embed.addFields({
         name: `Einträge ${n0}–${n1}`,
-        value: value.length > 1024 ? value.slice(0, 1023) + "…" : value,
+        value: take.join("\n"),
         inline: false,
       });
+      fieldNo++;
+      if (fieldNo > 24) break; // Discord-Feldlimit (25) sichern
     }
   }
   return embed;
@@ -796,7 +821,7 @@ async function handlePickBody(ctx, msg, season) {
   if (!cleanNames.length) {
     await reply(
       msg,
-      "Das sieht nach einem unbekannten Befehl aus (nur `ändern <Nr> <Name>`, `entfernen <Nr>`, `link <Nr> <URL>`, `fertig`, `unlock` und `falsch [<Nr>]` sind Befehle). Namen speichere ich unverändert."
+      "Das sieht nach einem unbekannten Befehl aus (nur `ändern <Nr> <Name>`, `entfernen <Nr> …` (mehrere getrennt mit Leerzeichen/Komma), `link <Nr> <URL>`, `fertig`, `unlock` und `falsch [<Nr>]` sind Befehle). Namen speichere ich unverändert."
     );
     return true;
   }
@@ -849,7 +874,7 @@ async function handlePickBody(ctx, msg, season) {
     const recount = added.truncated ? db.listDraftEntries(draft.id).length : Math.min(recognized, cap);
     await reply(
       msg,
-      `⚠️ Maximal **${cap}** Namen in der ganzen Liste — ${recognized} erkannt, ${recount} aufgenommen. Platz nur mit \`entfernen <Nummer>\` (gilt über alle Nachrichten, nicht pro Paste).`
+      `⚠️ Maximal **${cap}** Namen in der ganzen Liste — ${recognized} erkannt, ${recount} aufgenommen. Platz nur mit \`entfernen <Nummer>\` (mehrere gehen, z. B. \`entfernen 12 24\`; gilt über alle Nachrichten, nicht pro Paste).`
     );
   }
   await respondPick(ctx, msg.channel, msg.author.id, season);
@@ -1149,7 +1174,10 @@ async function consumeDone(ctx, msg, season) {
 }
 
 async function consumeRemove(ctx, msg, season, body) {
-  const num = Number(body.match(REMOVE_RE)[1]);
+  const nums = String(body.match(REMOVE_RE)[1])
+    .split(/[\s,;]+/)
+    .map((s) => Number(s))
+    .filter((n) => Number.isInteger(n) && n > 0);
   const player = db
     .getDb()
     .prepare("SELECT * FROM players WHERE discord_user_id = ?")
@@ -1164,18 +1192,44 @@ async function consumeRemove(ctx, msg, season, body) {
     return true;
   }
   const entries = db.listDraftEntries(draft.id);
-  const entry = entries[num - 1];
-  if (!entry) {
-    await reply(msg, `Kein Eintrag Nr. **${num}**.`);
-    return true;
+  const removed = [];
+  const missing = [];
+  // Größte zuerst, damit kleinere Nummern nach dem Löschen nicht ihre
+  // Position ändern und wir doppelt löschen.
+  const order = [...new Set(nums)].sort((a, b) => b - a);
+  for (const num of order) {
+    const entry = entries[num - 1];
+    if (!entry) {
+      missing.push(num);
+      continue;
+    }
+    db.removeDraftEntry(entry.id);
+    removed.push(showName(entry.raw_name));
   }
-  db.removeDraftEntry(entry.id);
   setDraftAck(draft.id, false);
-  await logEvent(ctx.client, ctx.config, {
-    kind: "pick-remove",
-    summary: `Name entfernt: ${showName(entry.raw_name)} (Saison ${season.year})`,
-    userId: msg.author.id,
-  });
+  if (removed.length) {
+    await logEvent(ctx.client, ctx.config, {
+      kind: "pick-remove",
+      summary:
+        removed.length > 1
+          ? `${removed.length} Namen entfernt: ${removed.join(", ")} (Saison ${season.year})`
+          : `Name entfernt: ${removed[0] || "?"} (Saison ${season.year})`,
+      userId: msg.author.id,
+    });
+  }
+  const bits = [];
+  if (removed.length) {
+    bits.push(
+      removed.length > 1
+        ? `🗑️ ${removed.length} Einträge entfernt: ${removed.join(", ")}`
+        : `🗑️ ${removed[0]} entfernt.`
+    );
+  }
+  if (missing.length) {
+    bits.push(`Kein Eintrag Nr. ${missing.join(", ")} — übersprungen.`);
+  }
+  if (bits.length) await reply(msg, bits.join("\n"));
+  else await reply(msg, `Kein Eintrag zu löschen. (Form: \`entfernen 12 24\` oder \`entfernen 12,24\`)`);
   await respondPick(ctx, msg.channel, msg.author.id, season);
   return true;
 }

@@ -6,14 +6,15 @@
  * and each GET inside that lookup takes a slot too. Without re-entry those
  * two layers deadlock as soon as both slots are busy.
  *
- * allowUserWiki allows 40 resolutions per user and calendar day in `tz`.
+ * allowUserWiki allows a per-user, per-calendar-day quota of Wikipedia
+ * resolutions (default 40, configurable via config.wikiDailyQuota).
  * A missing user id is the poller: it is not counted and only hits the slot cap.
  */
 
 const { AsyncLocalStorage } = require("async_hooks");
 
 const MAX_SLOTS = 2;
-const DAILY_LIMIT = 40;
+let DAILY_LIMIT = 40; // setWikiDailyQuota() überschreibt aus config.wikiDailyQuota
 
 const slotContext = new AsyncLocalStorage();
 let activeSlots = 0;
@@ -84,6 +85,11 @@ function withWikiSlot(fn) {
   });
 }
 
+function setWikiDailyQuota(n) {
+  const quota = Number(n);
+  if (Number.isFinite(quota) && quota >= 1) DAILY_LIMIT = quota;
+}
+
 function allowUserWiki(userId, tz) {
   if (userId == null || userId === "") return true;
   const zone = tz || process.env.TZ || "UTC";
@@ -98,4 +104,5 @@ function allowUserWiki(userId, tz) {
 module.exports = {
   withWikiSlot,
   allowUserWiki,
+  setWikiDailyQuota,
 };

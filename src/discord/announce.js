@@ -690,35 +690,46 @@ async function announceDailySummary(client, config) {
   );
   if (en.length) {
     lines.push("");
-    lines.push("🌍 **International:**");
-    en.slice(0, 20).forEach((e) => lines.push(`• ${link(e)}`));
-    if (en.length > 20) lines.push(`… +${en.length - 20}`);
+    lines.push(`🌍 **International:** (${en.length})`);
+    en.forEach((e) => lines.push(`• ${link(e)}`));
   }
   if (deOnly.length) {
     lines.push("");
-    lines.push("🇩🇪 **Nur DE / Regional:**");
-    deOnly.slice(0, 15).forEach((e) => lines.push(`• ${link(e)}`));
-    if (deOnly.length > 15) lines.push(`… +${deOnly.length - 15}`);
+    lines.push(`🇩🇪 **Nur DE / Regional:** (${deOnly.length})`);
+    deOnly.forEach((e) => lines.push(`• ${link(e)}`));
   }
 
+  // Mehrere Nachrichten statt Abschneiden: Chunks an Zeilengrenzen, max ~1900
+  // Zeichen. Discord-Nachrichtengrenze ist 2000; beim oberen Limit bleiben
+  // ganze Einträge stehen statt mitten im Namen/Link zu kappen.
   const MAX = 1900;
+  const chunks = [];
   let body = "";
-  let omitted = 0;
-  for (let i = 0; i < lines.length; i++) {
-    const next = body === "" ? lines[i] : `${body}\n${lines[i]}`;
-    if (next.length > MAX) {
-      for (let j = i; j < lines.length; j++) {
-        if (lines[j].startsWith("• ")) omitted++;
-      }
-      break;
+  for (const line of lines) {
+    const next = body === "" ? line : `${body}\n${line}`;
+    if (body !== "" && next.length > MAX) {
+      chunks.push(body);
+      body = line;
+    } else if (body === "" && line.length > MAX) {
+      // Einzelzeile >MAX (praktisch nie): hart kappen, aber Anzeigename
+      // vorne behalten.
+      chunks.push(line.slice(0, MAX - 1) + "…");
+      body = "";
+    } else {
+      body = next;
     }
-    body = next;
   }
-  if (omitted > 0) {
-    body += `\n\n… +${omitted} Einträge ausgeblendet (Zeichenlimit)`;
-  }
+  if (body) chunks.push(body);
 
-  await sendPayload(channel, channelId, { content: body }, client, config, "announceDailySummary");
+  for (let i = 0; i < chunks.length; i++) {
+    const more =
+      i < chunks.length - 1
+        ? `\n\n*(Teil ${i + 1} von ${chunks.length})*`
+        : chunks.length > 1
+          ? `\n\n*(Ende — Teil ${chunks.length} von ${chunks.length})*`
+          : "";
+    await sendPayload(channel, channelId, { content: chunks[i] + more }, client, config, "announceDailySummary");
+  }
 }
 
 function formatReconcileSummary(hits, season) {

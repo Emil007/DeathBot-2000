@@ -1354,3 +1354,58 @@ test("DM: `/celebs` als Text (nicht ausgewählt) ist kein Name — wird nicht ge
   assert.strictEqual(res2, true);
   assert.match(replyText(msg), /kein bekannter Befehl|hilfe/i);
 });
+
+// ---- DM: mehrere Namen auf einmal entfernen (entfernen 12 24) ----
+
+test("DM: `entfernen 12 24` entfernt mehrere Einträge auf einmal", async () => {
+  const season = db.getAnnouncedSeason();
+  const { ctx, msg } = fakeCtx("multi-remove", "MultiRemove");
+  const pid = db
+    .getDb()
+    .prepare("INSERT INTO players (display_name, discord_user_id, base_points) VALUES ('MultiRemove','multi-remove','0')")
+    .run().lastInsertRowid;
+  const draft = db.getOrCreateDraft(pid, season.id);
+  db.addDraftNames(draft.id, Array.from({ length: 5 }, (_, i) => `Person ${i + 1}`));
+  const entries = db.listDraftEntries(draft.id);
+  assert.strictEqual(entries.length, 5);
+
+  const res = await sendPick(ctx, msg, "entfernen 2 4");
+  assert.strictEqual(res, true, "mehrfaches entfernen wird konsumiert");
+
+  const after = db.listDraftEntries(draft.id).map((e) => e.raw_name);
+  assert.strictEqual(after.length, 3, "2 und 4 raus, Rest bleibt in Reihenfolge");
+  assert.deepStrictEqual(after, ["Person 1", "Person 3", "Person 5"]);
+  assert.match(lastReply(msg.channel.replies), /entfernt/i, "Bestätigung erwähnt entfernt");
+});
+
+test("DM: `entfernen` mit nicht existierender Nummer meldet nur fehlende", async () => {
+  const season = db.getAnnouncedSeason();
+  const { ctx, msg } = fakeCtx("remove-missing", "RemoveMissing");
+  const pid = db
+    .getDb()
+    .prepare("INSERT INTO players (display_name, discord_user_id, base_points) VALUES ('RemoveMissing','remove-missing','0')")
+    .run().lastInsertRowid;
+  const draft = db.getOrCreateDraft(pid, season.id);
+  db.addDraftNames(draft.id, ["Person A", "Person B"]);
+
+  const res = await sendPick(ctx, msg, "entfernen 1 99");
+  assert.strictEqual(res, true);
+  const after = db.listDraftEntries(draft.id).map((e) => e.raw_name);
+  assert.deepStrictEqual(after, ["Person B"], "nur 1 raus, 99 übersprungen");
+  assert.match(lastReply(msg.channel.replies), /Kein Eintrag Nr\. 99/, "fehlende Nummer gemeldet");
+});
+
+test("DM: `entfernen 1 1` entfernt durch Dedup nicht doppelt", async () => {
+  const season = db.getAnnouncedSeason();
+  const { ctx, msg } = fakeCtx("remove-dup", "RemoveDup");
+  const pid = db
+    .getDb()
+    .prepare("INSERT INTO players (display_name, discord_user_id, base_points) VALUES ('RemoveDup','remove-dup','0')")
+    .run().lastInsertRowid;
+  const draft = db.getOrCreateDraft(pid, season.id);
+  db.addDraftNames(draft.id, ["Nur Einer"]);
+
+  const res = await sendPick(ctx, msg, "entfernen 1 1");
+  assert.strictEqual(res, true);
+  assert.strictEqual(db.listDraftEntries(draft.id).length, 0, "eindeutige Einträge einmal entfernt");
+});
