@@ -155,17 +155,28 @@ describe("M15 lists and chunks", { concurrency: false }, () => {
     assert.strictEqual((joined.match(/\. \*\*/g) || []).length, 50);
   });
 
-  test("splitForDiscord: paren URLs do not get cut mid-link", () => {
-    const line =
-      "8. **Chris Johnson running back** (41) · <https://en.wikipedia.org/wiki/Chris_Johnson_(running_back)>";
-    // Einzelzeile > max aber < 2000: bleibt als ganze Zeile erhalten
-    const parts = liste.splitForDiscord(line, 50);
-    assert.ok(parts.length >= 1);
+  test("splitForDiscord: paren URLs in a long block stay intact (no chunk ends in the middle of a link)", () => {
+    const lines = [];
+    for (let i = 1; i <= 30; i++) {
+      lines.push(
+        `${i}. **Name with (paren $${i})** (41) · <https://en.wikipedia.org/wiki/Name_with_(paren_$${i})>`
+      );
+    }
+    const big = lines.join("\n");
+    assert.ok(big.length > 2000, "fixture must exceed the 2000-char limit");
+    const parts = liste.splitForDiscord(big);
+    assert.ok(parts.length >= 2, "is split into multiple messages");
     for (const p of parts) {
       assert.ok(p.length <= 2000, `chunk too long: ${p.length}`);
-      // Kein Teil darf mit einem offenen '<' enden (URL-Ende zerstört)
-      assert.ok(!p.endsWith("<"), "must not end with open angle bracket");
+      assert.ok(!p.endsWith("<"), "must not end with an open angle bracket");
+      // Kein <...> darf mitten im Link abgebrochen sein:
+      assert.ok(
+        !/[A-Za-z]\($/.test(p) || p.endsWith(")"),
+        "no chunk may end inside a paren URL"
+      );
     }
+    const joined = parts.join("\n");
+    assert.strictEqual((joined.match(/\. \*\*/g) || []).length, 30);
   });
   });
 

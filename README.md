@@ -148,7 +148,7 @@ Non-admins may **see** admin slash commands in Discord’s picker (Discord limit
 | `DAILY_SUMMARY_HOUR` | Daily digest (`9`) |
 | `DEATH_CONFIRM_DAYS` | Days before a hit is locked (`7`) |
 | `MAX_PICKS_PER_PLAYER` | Max names per player list (whole draft, across DMs) (`50`) |
-| `WIKI_DAILY_QUOTA` | Wikipedia lookups per player per calendar day (`40`; raise for long lists) |
+| `WIKI_DAILY_QUOTA` | Wikipedia lookups per player per day (`50`; `0` = unlimited) |
 | `USER_AGENT` | Wikipedia User-Agent (own repo + contact recommended) |
 | `CUSTOM_PHRASES` | `no` / `mix` / `only` (+ `data/custom_phrases.txt`) |
 | `PHRASES_BANK` | Built-in roast bank: **`new`** (default, ~241 gemeine Sätze) / `old` (legacy 542) / `custom` |

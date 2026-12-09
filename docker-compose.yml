@@ -45,10 +45,10 @@ services:
       # Max names/picks per player list (the Tipp-Assistent caps the whole draft at this,
       # across multiple DMs — not just per paste). Default 50.
       MAX_PICKS_PER_PLAYER: "50"
-      # Wikipedia lookups per player per calendar day (anti-quota for the Tipp-Assistent).
-      # A full 50-name draft plus retries can exceed the old default 40 in one evening;
-      # raise here if players must finish a long list the same day.
-      WIKI_DAILY_QUOTA: "100"
+      # Wikipedia lookups per player per day for the Tipp-Assistent's name.
+      # Default 50. 0 = unlimited (private instances; the poller itself pulls
+      # hundreds of pages anyway, so a strict per-player cap is mostly noise).
+      # WIKI_DAILY_QUOTA: "0"
       # User-Agent sent to Wikipedia (skilled scraping / rate-limit friendliness).
       # GitHub repo + contact so Wikimedia ops can reach you if needed:
       USER_AGENT: "DeathBot-2000/1.0 (Discord death-pool bot; +https://github.com/Emil007/DeathBot-2000)"

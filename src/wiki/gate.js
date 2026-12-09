@@ -87,6 +87,11 @@ function withWikiSlot(fn) {
 
 function setWikiDailyQuota(n) {
   const quota = Number(n);
+  if (quota === 0) {
+    // 0 = unbegrenzt: Gate komplett aus, jeder Auflösungszugriff erlaubt.
+    DAILY_LIMIT = Infinity;
+    return;
+  }
   if (Number.isFinite(quota) && quota >= 1) DAILY_LIMIT = quota;
 }
 
