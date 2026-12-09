@@ -3,30 +3,35 @@ const { usageReply } = require("../usage");
 const ID_RE = /^<?(@!?|#)?(\d{16,20})>?$/;
 
 /**
- * Admin-Kommunikation als Gregg: postet eine von dir getippte Nachricht in
- * einen Channel oder als DM an einen User.
+ * Admin-Kommunikation: postet eine von dir getippte Nachricht in einen
+ * Channel oder als DM an einen User — in der Stimme des Bots (bei Emils
+ * Instance: "Gregg").
  *
- * Ziel: Emils Channel-/User-ID mitgeben, Gregg redet als er selbst. Gut für
- * Erinnerungen, Hinweise oder auch einen blöden Kommentar.
+ * Bewusst generisch benannt (admin-post), damit der Befehl nicht an einen
+ * konkreten Bot-Namen gebunden ist. Alias "gregg" für die Gregg-Instanz
+ * funktioniert als Prefix (nicht als Slash).
  *
- * Slash: /gregg target:<User|Channel> message:<Text>
- *        oder mit Raw-IDs: /gregg user_id:<Snowflake> message:<…>
- *                          /gregg channel_id:<Snowflake> message:<…>
- * Prefix: !gregg <Channel-Snowflake> <Nachricht…>
- *         !gregg <User-Snowflake> <Nachricht…>
+ * Slash: /admin-post target:<User|Channel> message:<Text>
+ *        oder mit Raw-IDs: /admin-post user_id:<Snowflake> message:<…>
+ *                          /admin-post channel_id:<Snowflake> message:<…>
+ * Prefix: !admin-post <Channel-Snowflake> <Nachricht…>
+ *         !admin-post <User-Snowflake> <Nachricht…>
+ *         !gregg <…> — Alias, gleiche Syntax.
  */
 const cmd = {
-  name: "gregg",
+  name: "admin-post",
+  aliases: ["gregg"],
   admin: true,
   group: "everyone",
-  description: "Als Gregg eine Nachricht an einen Channel oder User posten (Admin)",
+  description:
+    "Postet als der Bot eine Nachricht an einen Channel oder als DM an einen User (Admin)",
   usage:
-    "/gregg user:@User message:<Text> | /gregg channel:#Kanal message:<Text>\n" +
-    "{prefix}gregg <Channel-ID|User-ID> <Nachricht…>",
+    "/admin-post user:@User message:<Text> | /admin-post channel:#Kanal message:<Text>\n" +
+    "{prefix}admin-post <Channel-ID|User-ID> <Nachricht…>",
   examples: [
-    "/gregg channel:#deathpool message:Hallo Leute",
-    "/gregg user:@Spieler message:Dein Tipp war daneben.",
-    "{prefix}gregg 123456789012345678 Das passt so nicht.",
+    "/admin-post channel:#deathpool message:Hallo Leute",
+    "/admin-post user:@Spieler message:Dein Tipp war daneben.",
+    "{prefix}admin-post 123456789012345678 Das passt so nicht.",
   ],
   options: [
     {
@@ -55,7 +60,7 @@ const cmd = {
     },
     {
       name: "message",
-      description: "Der Text, den Gregg posten soll",
+      description: "Der Text, den der Bot posten soll",
       type: "STRING",
       required: true,
     },
@@ -84,7 +89,7 @@ const cmd = {
       kind = tag[0] === "u" ? "user" : "channel";
       targetId = tag.slice(2);
     } else {
-      // Prefix-Rohform: `!gregg <id> <text>`
+      // Prefix-Rohform: `!admin-post <id> <text>` (Alias `!gregg` genauso)
       const m = ID_RE.exec(tag);
       if (m) {
         targetId = m[2];
@@ -136,7 +141,7 @@ const cmd = {
     }
     if (sent) {
       await msg.reply(
-        `✅ Gregg hat gepostet${
+        `✅ Nachricht gepostet${
           kind === "user" ? " als DM an `" + targetId + "`" : " in Kanal `" + targetId + "`"
         }.`
       );

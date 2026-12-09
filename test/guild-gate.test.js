@@ -375,11 +375,11 @@ test("main applies the process timezone before openDb and the client disables me
   assert.ok(!src.includes("Fehler: ${"));
 });
 
-// ---- Admin-Nachricht als Gregg (/gregg) ----
+// ---- Admin-Nachricht als Bot (/admin-post, Alias !gregg) ----
 
-test("/gregg postet als DM an einen User", async () => {
-  const cmd = loadCommands().get("gregg");
-  assert.ok(cmd, "gregg command registered");
+test("/admin-post postet als DM an einen User", async () => {
+  const cmd = loadCommands().get("admin-post");
+  assert.ok(cmd, "admin-post command registered");
   assert.strictEqual(cmd.admin, true, "admin only");
   assert.ok(cmd.options.some((o) => o.name === "channel"), "has channel option");
 
@@ -402,11 +402,11 @@ test("/gregg postet als DM an einen User", async () => {
   await cmd.run(ctx, ["u:g", "Erinnerung: deine Liste passt nicht."], msg);
   assert.strictEqual(dms.length, 1, "DM gesendet");
   assert.match(dms[0], /Erinnerung: deine Liste passt nicht\./);
-  assert.match(replies.join("\n"), /gregg hat gepostet/i, "Admin bekommt Bestätigung");
+  assert.match(replies.join("\n"), /gepostet/i, "Admin bekommt Bestätigung");
 });
 
-test("/gregg postet in einen Channel", async () => {
-  const cmd = loadCommands().get("gregg");
+test("/admin-post postet in einen Channel", async () => {
+  const cmd = loadCommands().get("admin-post");
   assert.ok(cmd);
   const sent = [];
   const ctx = {
@@ -426,11 +426,25 @@ test("/gregg postet in einen Channel", async () => {
   assert.match(replies.join("\n"), /gepostet/i);
 });
 
-test("/gregg ohne Ziel zeigt Usage", async () => {
-  const cmd = loadCommands().get("gregg");
+test("/admin-post ohne Ziel zeigt Usage (Alias !gregg)", async () => {
+  const cmd = loadCommands().get("admin-post");
   const ctx = { config, client: { channels: { fetch: async () => null }, users: { fetch: async () => null } } };
   const replies = [];
   const msg = { reply: async (p) => replies.push(typeof p === "string" ? p : p.content) };
   await cmd.run(ctx, ["999", ""], msg);
-  assert.match(replies.join("\n"), /gregg/i, "Usage erwähnt den Befehl");
+  assert.match(replies.join("\n"), /admin-post/i, "Usage erwähnt den Befehl");
+});
+
+test("Alias !gregg löst auf admin-post und ist im Slash-Payload nicht als gregg", () => {
+  const commands = loadCommands();
+  const alias = commands.get("gregg");
+  assert.ok(alias, "gregg alias registered");
+  assert.strictEqual(alias.name, "gregg", "alias trägt Alias-Namen");
+  assert.strictEqual(alias._aliasOf, "admin-post", "zeigt auf admin-post");
+
+  // Slash-Payload darf das gregg-Alias NICHT als eigenen Slash enthalten.
+  const payload = buildSlashPayload(commands);
+  const names = payload.map((c) => c.name);
+  assert.ok(names.includes("admin-post"), "admin-post ist Slash-Command");
+  assert.ok(!names.includes("gregg"), "gregg ist kein eigener Slash-Command");
 });

@@ -40,7 +40,7 @@ Player-facing commands:
 | `/celebs` | All celebs in the pool (alive / dead) |
 | `/players` | Who’s in the game |
 | `/help` | Command help |
-| `/gregg` *(admin)* | Post a message as Gregg to a channel **or** a DM to a user |
+| `/gregg` *(admin, als Slash `/admin-post`)* | Post eine Nachricht als der Bot: an einen Kanal (`/admin-post channel:#kanal`) oder als DM an einen User (`/admin-post user:@wer`) — auch per ID (`channel_id`/`user_id`) und Prefix (`!admin-post` / `!gregg <id> <text>`) |
 
 When a pick dies, winners are pinged in the deathpool channel. Points = **`max(1, 100 − age at season start)`** (younger = more points). The bot double-checks dedup/link quality before posting (no double-cards for DE/EN duplicates, no swallowed deaths).
 
