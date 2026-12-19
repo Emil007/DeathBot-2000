@@ -69,6 +69,7 @@ function rebuildPrefixArgs(parts) {
 }
 
 const { mentionOpts } = require("./discord/safe-text");
+const { normalizePrefixArgs } = require("./discord/prefix-args");
 
 function withMentions(payload) {
   if (typeof payload === "string") return { content: payload, ...mentionOpts() };
@@ -393,7 +394,7 @@ async function main() {
     }
 
     try {
-      await runCommand(ctx, cmd, parts, msg);
+      await runCommand(ctx, cmd, normalizePrefixArgs(cmd, parts), msg);
     } catch (e) {
       console.error(`[cmd ${name}]`, e);
       await logError(client, config, e, { where: `cmd ${name}`, userId: msg.author?.id });
