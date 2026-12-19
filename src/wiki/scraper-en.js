@@ -1,5 +1,7 @@
 const axios = require("axios");
 const cheerio = require("cheerio");
+const { personEntryId } = require("./entry-id");
+const { personNameFromText } = require("./death-brief");
 
 function calendarParts(instant, timeZone) {
   const date = instant instanceof Date ? instant : new Date(instant);
@@ -182,10 +184,26 @@ function extractEntriesFromHtml(html, lang, listUrl) {
     // Skip navigation / list-article text (robust against future nav formats)
     if (isNavText(text)) return;
 
-    // Die id bleibt IMMER en:${wikiPath} (auch bei Rotlink) — eine neue
-    // en:red:-Form würde schon gesehene Rotlink-Personen unter neuer ID
-    // erneut announcen. Die Dedup-Entscheidung fällt in planAnnouncements.
-    const id = `${lang}:${wikiPath}`;
+    // ID hängt an der Person, nicht am ersten blauen Link (siehe entry-id.js).
+    // Gruppenzeilen ("Notable deaths in …:" mit Unterliste) behalten die alte Form.
+    const legacyId = `${lang}:${wikiPath}`;
+    let id = legacyId;
+    if ($el.children("ul").length === 0) {
+      const personName = personNameFromText(text);
+      const $first = $el.find("a").first();
+      const firstText = $first.text().trim();
+      const nameLink =
+        $first.length && firstText && text.startsWith(firstText)
+          ? { href: $first.attr("href"), red: isRedLink($first), text: firstText }
+          : null;
+      id =
+        personEntryId({
+          lang,
+          personName,
+          nameLink,
+          blueLinkPath: (href) => wikiPathFromHref(href, lang),
+        }) || legacyId;
+    }
     if (seen.has(id)) return;
     seen.add(id);
 
@@ -209,6 +227,7 @@ function extractEntriesFromHtml(html, lang, listUrl) {
 
     entries.push({
       id,
+      ...(legacyId !== id ? { legacyId } : {}),
       wikiPath,
       text,
       url: `https://${lang}.wikipedia.org${wikiPath}`,

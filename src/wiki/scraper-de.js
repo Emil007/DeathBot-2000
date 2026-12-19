@@ -1,6 +1,7 @@
 const axios = require("axios");
 const cheerio = require("cheerio");
 const { wikiPathFromHref, scrapeCalendar } = require("./scraper-en");
+const { redLinkPath } = require("./entry-id");
 
 const MONTHS = [
   "Januar", "Februar", "März", "April", "Mai", "Juni",
@@ -99,11 +100,13 @@ function extractFromTables($, lang, listUrl) {
     // entry (fetchDeathBrief + announce handle redName).
     const tds = $el.find("td");
     const nameCell = tds.eq(1).length ? tds.eq(1) : $el;
+    let redHref = null;
     nameCell.find("a").each((__, a) => {
       const $a = $(a);
       if (isRedLink($a)) {
         redName = true;
         nameText = $a.text().trim();
+        redHref = $a.attr("href");
         return false;
       }
       const path = wikiPathFromHref($a.attr("href"), lang);
@@ -151,11 +154,16 @@ function extractFromTables($, lang, listUrl) {
     // redName entries share no article URL (the research link is per-row), so
     // dedup on the name instead of the research target — two red "deutscher
     // Schauspieler" rows must not collapse into one entry.
-    const id = redName ? `${lang}:red:${nameText}` : `${lang}:${wikiPath}`;
+    // Rotlink: ID aus dem title= des Rotlinks (= späterer Artikelpfad), damit
+    // ein nachträglich angelegter Artikel keinen zweiten Post auslöst.
+    const legacyId = redName ? `${lang}:red:${nameText}` : `${lang}:${wikiPath}`;
+    const redPath = redHref ? redLinkPath(redHref) : null;
+    const id = redPath ? `${lang}:${redPath}` : legacyId;
     if (seen.has(id)) return;
     seen.add(id);
     entries.push({
       id,
+      ...(legacyId !== id ? { legacyId } : {}),
       wikiPath,
       text,
       url: `https://${lang}.wikipedia.org${wikiPath}`,

@@ -5,6 +5,7 @@ const match = require("../wiki/match");
 const categoryDeath = require("../wiki/category-death");
 const deathBrief = require("../wiki/death-brief");
 const announceDedup = require("../wiki/announce-dedup");
+const entryId = require("../wiki/entry-id");
 const db = require("../db");
 const announce = require("../discord/announce");
 const presence = require("../discord/presence");
@@ -170,55 +171,47 @@ async function scrapeAll(config, scope = "full", now = new Date()) {
   return { enEntries, deData: deData || { entries: deEntries }, poolEntries: [...enEntries, ...deEntries] };
 }
 
-/**
- * QID-Historie ohne Zeitfenster. Namen bleiben leer: der Dedup darf Personen
- * nicht über historische Nicht-Personen-Namen verschlucken (F16).
- * ANNAHME: solange M3 `recentAnnouncedQids` nicht exportiert, liest der Poll
- * dieselbe fensterlose Menge direkt aus announced_deaths.
- */
-function qidHistory() {
-  if (typeof db.recentAnnouncedQids === "function") return db.recentAnnouncedQids();
-  const rows = db
-    .getDb()
-    .prepare("SELECT qid FROM announced_deaths WHERE qid IS NOT NULL AND TRIM(qid) != ''")
-    .all();
-  return new Set(rows.map((r) => r.qid));
-}
+/** Wie viele Tage zurück der Namensabgleich im Dedup reicht. */
+const DEDUP_RECENT_DAYS = 30;
 
 /**
- * Normalisierte Namen aller bereits angekündigten Personen (ohne Zeitfenster),
- * im selben Kanon wie announce-dedup.normName(personNameFromText(name)).
- *
- * Nur echte Menschen (isHuman === true) ohne Wikidata-QID werden im Dedup gegen
- * dieses Set gebunden — Personen MIT QID laufen über qidHistory (Pass 1a), und
- * Band/redName/isHuman-null-Fälle bleiben unangetastet (F16: kein Verschlucken
- * von echten Toten durch eine frühere Nicht-Personen-Karte).
- *
- * Gibt zusätzlich humanNamesBySource zurück (normName -> Set<listUrl>): für
- * Rotlink-Personen (redName) wird im Dedup (Pass 2) an die identische
- * Herkunfts-URL gebunden statt pauschal an den Namen — so werden echte
- * Rotlink-Duplikate aus derselben Quelle (z.B. Denis Ivanov jede Poll-Runde)
- * gestoppt, ohne Namensvetter aus anderen Quellen zu verschlucken (F16).
+ * Historie für den Dedup (announce-dedup.js):
+ *  - qids: alle jemals geposteten QIDs
+ *  - recent: Karten der letzten DEDUP_RECENT_DAYS Tage mit Name, Alter, QID, Mensch?
+ * Alte Zeilen ohne is_human: lag die ID nicht auf dem Namen der Person, war
+ * es eine Band-/Fremdseite → als Nicht-Person werten.
  */
-function nameHistory() {
-  const names = new Set();
-  const bySource = new Map(); // normName -> Set<listUrl>
-  const raw =
-    typeof db.recentAnnouncedNames === "function"
-      ? (db.recentAnnouncedNames() || [])
-      : [];
-  for (const { name, url } of raw) {
-    const personName = deathBrief.personNameFromText(name);
-    if (!personName) continue;
-    const key = announceDedup.normName(personName);
+function dedupHistory(now = new Date()) {
+  const database = db.getDb();
+  const qids = new Set(
+    database
+      .prepare("SELECT DISTINCT qid FROM announced_deaths WHERE qid IS NOT NULL AND TRIM(qid) != ''")
+      .all()
+      .map((r) => r.qid)
+  );
+  const since = new Date(now.getTime() - DEDUP_RECENT_DAYS * 86400000)
+    .toISOString()
+    .replace("T", " ")
+    .slice(0, 19);
+  const rows = database
+    .prepare(
+      `SELECT entry_id, name, qid, is_human FROM announced_deaths
+       WHERE announced_at >= ? AND name IS NOT NULL AND TRIM(name) != ''`
+    )
+    .all(since);
+  const recent = [];
+  for (const r of rows) {
+    const personName = deathBrief.personNameFromText(r.name);
+    const key = entryId.nameKey(personName);
     if (!key) continue;
-    names.add(key);
-    // Quelle je Eintrag merken (url ist für redName die Listen-URL)
-    const src = url || "";
-    if (!bySource.has(key)) bySource.set(key, new Set());
-    bySource.get(key).add(src);
+    let isHuman = r.is_human == null ? null : r.is_human === 1;
+    if (isHuman == null) {
+      const path = String(r.entry_id || "").replace(/^[a-z]{2}:/, "");
+      if (path.startsWith("/wiki/") && entryId.pathKey(path) !== key) isHuman = false;
+    }
+    recent.push({ key, age: announceDedup.ageFromText(r.name), qid: r.qid || null, isHuman });
   }
-  return { humanNames: names, humanNamesBySource: bySource };
+  return { qids, recent };
 }
 
 function canAutoBook(celeb) {
@@ -260,16 +253,17 @@ function createWikiStamp(database) {
     `UPDATE wiki_seen SET announced_at = ?, qid = COALESCE(?, qid) WHERE entry_id = ?`
   );
   const insertDeath = database.prepare(
-    `INSERT OR IGNORE INTO announced_deaths (entry_id, name, url, lang, qid, announced_at)
-     SELECT entry_id, text, url, lang, COALESCE(?, qid), ? FROM wiki_seen WHERE entry_id = ?`
+    `INSERT OR IGNORE INTO announced_deaths (entry_id, name, url, lang, qid, is_human, announced_at)
+     SELECT entry_id, text, url, lang, COALESCE(?, qid), ?, ? FROM wiki_seen WHERE entry_id = ?`
   );
   const nowStmt = database.prepare("SELECT datetime('now') AS t");
-  const announceTx = database.transaction((entryId, at, qid) => {
-    const existing = selectAnn.get(entryId);
+  const announceTx = database.transaction((id, at, qid, isHuman) => {
+    const existing = selectAnn.get(id);
     if (!existing || existing.announced_at) return null;
     const ts = at || nowStmt.get().t;
-    updateAnn.run(ts, qid ?? null, entryId);
-    insertDeath.run(qid ?? null, ts, entryId);
+    updateAnn.run(ts, qid ?? null, id);
+    const human = isHuman === true ? 1 : isHuman === false ? 0 : null;
+    insertDeath.run(qid ?? null, human, ts, id);
     return ts;
   });
   // id -> { announced_at } | null (null = nachgesehen, nicht in der Tabelle)
@@ -311,9 +305,9 @@ function createWikiStamp(database) {
     if (!seenState.get(entry.id)) seenState.set(entry.id, { announced_at: null });
   }
 
-  function markAnnounced(entryId, at = null, qid = null) {
-    const ts = announceTx(entryId, at, qid);
-    if (ts) seenState.set(entryId, { announced_at: ts });
+  function markAnnounced(id, at = null, qid = null, isHuman = null) {
+    const ts = announceTx(id, at, qid, isHuman);
+    if (ts) seenState.set(id, { announced_at: ts });
     return ts;
   }
 
@@ -337,6 +331,40 @@ async function loadSeenBlocks(database, ids, stamp) {
       if (!found.has(id)) stamp.seenState.set(id, null);
     }
   }
+}
+
+/**
+ * Umstieg auf personenbezogene IDs (entry-id.js): Ist die neue ID unbekannt,
+ * die alte aber schon gesehen UND gehört sie zur selben Person (gleicher Name
+ * im gespeicherten Zeilentext), übernimmt die neue ID deren Status. Ohne den
+ * Namensabgleich würde ein neuer Toter derselben Band über die alte, geteilte
+ * Band-ID verschluckt.
+ */
+function adoptLegacyIds(database, entries, stamp) {
+  const candidates = entries.filter((e) => e.legacyId && stamp.seenState.get(e.id) == null);
+  if (!candidates.length) return 0;
+  const select = database.prepare(
+    "SELECT entry_id, lang, text, url, qid, first_seen_at, announced_at FROM wiki_seen WHERE entry_id = ?"
+  );
+  const insert = database.prepare(
+    `INSERT OR IGNORE INTO wiki_seen (entry_id, lang, text, url, qid, first_seen_at, announced_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  );
+  let n = 0;
+  database.transaction(() => {
+    for (const e of candidates) {
+      const old = select.get(e.legacyId);
+      if (!old) continue;
+      const same =
+        entryId.nameKey(deathBrief.personNameFromText(old.text)) ===
+        entryId.nameKey(deathBrief.personNameFromText(e.text));
+      if (!same) continue;
+      insert.run(e.id, e.lang || old.lang, e.text, e.url, old.qid, old.first_seen_at, old.announced_at);
+      stamp.rememberRow(e.id, old.announced_at ?? null);
+      n++;
+    }
+  })();
+  return n;
 }
 
 function resolveScope(mode) {
@@ -762,6 +790,8 @@ async function runWikiPollInner(client, config, { mode = "live" } = {}) {
     [...enEntries.map((e) => e.id), ...deEntries.map((d) => d.id)],
     stamp
   );
+  const adopted = adoptLegacyIds(database, [...enEntries, ...deEntries], stamp);
+  if (adopted) console.log(new Date().toISOString(), `[poll] adopted ${adopted} legacy entry ids`);
 
   const enIds = new Set(enEntries.map((e) => e.wikiPath));
   const newEn = [];
@@ -948,9 +978,7 @@ async function runWikiPollInner(client, config, { mode = "live" } = {}) {
       const resolvable = candidates.filter((e) => !deferredIds.has(e.id));
       await resolveBriefs(resolvable, config);
 
-      const nh = nameHistory();
-      const history = { qids: qidHistory(), ...nh };
-      const { post, bind, defer } = announceDedup.planAnnouncements(resolvable, history);
+      const { post, bind, defer } = announceDedup.planAnnouncements(resolvable, dedupHistory(now));
       for (const d of defer) {
         console.log(
           new Date().toISOString(),
@@ -965,7 +993,7 @@ async function runWikiPollInner(client, config, { mode = "live" } = {}) {
             isDeOnly: e.lang === "de",
             brief: e.brief || undefined,
           });
-          stamp.markAnnounced(e.id, null, e.resolved?.qid || null);
+          stamp.markAnnounced(e.id, null, e.resolved?.qid || null, e.resolved?.isHuman ?? null);
           postedCards += 1;
         } catch (err) {
           console.error("[poll] all-death", e.lang, err.message);
@@ -1209,4 +1237,4 @@ function startWikiPoller(client, config) {
   console.log(`[nightly] scheduled at hour ${hour} tz=${config.tz}`);
 }
 
-module.exports = { runWikiPoll, startWikiPoller, scrapeAll };
+module.exports = { runWikiPoll, startWikiPoller, scrapeAll, adoptLegacyIds, dedupHistory };

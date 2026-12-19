@@ -119,6 +119,10 @@ function ensureM3Schema() {
   if (!celebCols.has("retract_pending")) {
     db.exec("ALTER TABLE celebs ADD COLUMN retract_pending INTEGER NOT NULL DEFAULT 0");
   }
+  const announcedCols = cols("announced_deaths");
+  if (announcedCols.size && !announcedCols.has("is_human")) {
+    db.exec("ALTER TABLE announced_deaths ADD COLUMN is_human INTEGER");
+  }
   const draftCols = cols("pick_drafts");
   if (draftCols.size && !draftCols.has("unlinked_ack")) {
     db.exec("ALTER TABLE pick_drafts ADD COLUMN unlinked_ack INTEGER NOT NULL DEFAULT 0");

@@ -84,140 +84,102 @@ test("F16: isHuman==null Nachname-Kollision wird gepostet, nicht verschluckt", (
   assert.strictEqual(bind.length, 0);
 });
 
-// Historische Namens-Suppression ist bewusst ABGESCHALTET (F16):
-// eine frühere Nicht-Personen-Karte darf keinen echten Toten unterdrücken.
-test("non-person history name -> now POSTED (F16 tradeoff)", () => {
-  const band = entry("de:/wiki/The_Pack_(Band)", {
-    lang: "de", text: "Young L, US-amerikanischer Rapper", redName: true, isHuman: false,
-  });
-  const { post, bind } = planAnnouncements([band], {
-    qids: new Set(),
-    humanNames: new Set(["young l, american rapper (the pack)"]),
-  });
-  assert.strictEqual(post.length, 1, "history-Name unterdrückt nicht mehr (lieber doppelte Band als verschluckter Tod)");
-  assert.strictEqual(bind.length, 0);
-});
-
-test("historical qid already posted -> nothing posted, stamps", () => {
-  const en = entry("en:/wiki/Some_Person", { lang: "en", text: "Some Person, actor.", qid: "Q900", isHuman: true });
-  const { post, bind } = planAnnouncements([en], { qids: new Set(["Q900"]), humanNames: new Set() });
-  assert.strictEqual(post.length, 0);
-  assert.ok(bind.some((b) => b.loserId === en.id && b.winnerId === en.id));
-});
-
 test("normName strips [xx] suffix", () => {
   assert.strictEqual(normName("Claudette Soares [pt]"), "claudettesoares");
 });
 
-test("human without QID already in history-name -> bound, not reposted", () => {
-  const denis = entry("en:/wiki/Denis_Ivanov", {
-    lang: "en",
-    text: "Denis Ivanov, 45, Russian figure skater.",
-    qid: null,
-    isHuman: true,
-  });
-  const { post, bind } = planAnnouncements([denis], {
-    qids: new Set(),
-    humanNames: new Set(["denisivanov"]), // normName der bereits geposteten Karte
-  });
-  assert.strictEqual(post.length, 0, "bereits geposteter Name (kein QID) darf nicht erneut gepostet werden");
-  assert.ok(
-    bind.some((b) => b.loserId === denis.id && b.winnerId === denis.id && b.reason === "name-history"),
-    "No-QID-Mensch wird als name-history gebunden"
-  );
+test("historical qid already posted -> nothing posted, stamps", () => {
+  const en = entry("en:/wiki/X", { lang: "en", text: "X, 80, actor.", qid: "Q900", isHuman: true });
+  const { post, bind } = planAnnouncements([en], { qids: new Set(["Q900"]) });
+  assert.strictEqual(post.length, 0);
+  assert.ok(bind.some((b) => b.loserId === en.id && b.reason === "qid-history"));
 });
 
-test("human without QID and fresh name -> still posted", () => {
-  const fresh = entry("en:/wiki/Fresh_Name", {
-    lang: "en",
-    text: "Fresh Name, 60, botanist.",
-    qid: null,
-    isHuman: true,
+// ---- Echte Doppelposts aus der Produktions-DB (Nov/Dez 2026) ----
+const hist = (name, qid, isHuman) => ({ name, qid, isHuman });
+
+test("Cameo: band card first, later a redirect to the band -> bound", () => {
+  const later = entry("en:/wiki/Nathan_Leftenant", {
+    lang: "en", text: "Nathan Leftenant, 73, American funk musician (Cameo).", qid: "Q922528", isHuman: false,
   });
-  const { post, bind } = planAnnouncements([fresh], {
-    qids: new Set(),
-    humanNames: new Set(["denisivanov", "someoneelse"]),
+  const { post, bind } = planAnnouncements([later], {
+    qids: new Set(["Q922528"]),
+    recent: [hist("Nathan Leftenant, 73, American funk musician (Cameo).", "Q922528", false)],
   });
-  assert.strictEqual(post.length, 1, "unbekannter Name ohne QID wird gepostet");
-  assert.strictEqual(post[0].id, "en:/wiki/Fresh_Name");
-  assert.strictEqual(bind.length, 0);
+  assert.strictEqual(post.length, 0);
+  assert.strictEqual(bind[0].reason, "name-recent");
 });
 
-test("F16 kept: band/redName history-name does NOT suppress a fresh human without QID", () => {
-  // historyNames enhält einen Nicht-Personen-Namen-Volltext (Band) — ein echter
-  // Mensch mit demselben normalisierten Namen darf NICHT verschluckt werden.
-  // Der Band-Fall bleibt so: history-Namen werden nur für echte Menschen mit
-  // isHuman===true OHNE QID geprüft — und auch dann nur gegen kanonische Person
-  // namen. Ein redName/band-Kandidat ist hier nicht in der Schleife.
-  const band = entry("de:/wiki/The_Pack_(Band)", {
-    lang: "de",
-    text: "Young L, US-amerikanischer Rapper",
-    redName: true,
-    isHuman: false,
+test("Phil Barker: band card first, later a real article with own QID -> bound", () => {
+  const later = entry("en:/wiki/Phil_Barker_(drummer)", {
+    lang: "en", text: "Phil Barker, British drummer (Buzzcocks), cancer.", qid: "Q-PERSON", isHuman: true,
   });
-  const { post, bind } = planAnnouncements([band], {
-    qids: new Set(),
-    humanNames: new Set(["youngl"]),
+  const { post } = planAnnouncements([later], {
+    qids: new Set(["Q-BAND"]),
+    recent: [hist("Phil Barker, British drummer (Buzzcocks), cancer.", "Q-BAND", false)],
   });
-  assert.strictEqual(post.length, 1, "Band-Karte wird trotz history-Name gepostet (F16)");
-  assert.strictEqual(bind.length, 0);
+  assert.strictEqual(post.length, 0);
 });
 
-test("redName same source+name already posted -> bound (Denis-Ivanov-Duplikat), not reposted", () => {
-  const denis = entry("en:/wiki/Denis_Ivanov", {
-    lang: "en",
-    text: "Denis Ivanov, Russian pianist.",
-    redName: true,
-    listUrl: "https://en.wikipedia.org/wiki/Deaths_in_2026",
-    isHuman: false,
+test("Nina Bayko: interwiki card first, then the sisters' article -> bound", () => {
+  const later = entry("en:/wiki/Bayko_sisters", {
+    lang: "en", text: "Nina Bayko, 93, Ukrainian singer.", qid: "Q-SISTERS", isHuman: false,
   });
-  const bySource = new Map([["denisivanov", new Set(["https://en.wikipedia.org/wiki/Deaths_in_2026"])]]);
-  const { post, bind } = planAnnouncements([denis], {
-    qids: new Set(),
-    humanNames: new Set(),
-    humanNamesBySource: bySource,
+  const { post } = planAnnouncements([later], {
+    recent: [hist("Nina Bayko [uk], 93, Ukrainean singer.", "Q-NINA", true)],
   });
-  assert.strictEqual(post.length, 0, "Rotlink-Person aus derselben Quelle darf nicht erneut gepostet werden");
-  assert.ok(
-    bind.some((b) => b.loserId === denis.id && b.winnerId === denis.id && b.reason === "name-history-redsame"),
-    "gleiche Quelle+Name wird als name-history-redsame gebunden"
-  );
+  assert.strictEqual(post.length, 0);
 });
 
-test("redName same name but DIFFERENT source -> still posted (F16, Namensvetter aus anderer Quelle)", () => {
-  const denis = entry("en:/wiki/Denis_Ivanov2", {
-    lang: "en",
-    text: "Denis Ivanov, Russian photographer.",
-    redName: true,
-    listUrl: "https://en.wikipedia.org/wiki/Deaths_in_2026",
-    isHuman: false,
+test("Punch: page renamed, same QID non-human -> bound", () => {
+  const later = entry("en:/wiki/Punch_the_Monkey", {
+    lang: "en", text: "Punch, 1, Japanese macaque, complications from balantidiasis.", qid: "Q138358320", isHuman: false,
   });
-  const bySource = new Map([["denisivanov", new Set(["https://fr.wikipedia.org/wiki/Deaths_in_2026"])]]);
-  const { post, bind } = planAnnouncements([denis], {
-    qids: new Set(),
-    humanNames: new Set(),
-    humanNamesBySource: bySource,
+  const { post } = planAnnouncements([later], {
+    qids: new Set(["Q138358320"]),
+    recent: [hist("Punch, 1, Japanese macaque.", "Q138358320", false)],
   });
-  assert.strictEqual(post.length, 1, "Namensvetter aus anderer Quelle bleibt frei (F16)");
-  assert.strictEqual(bind.length, 0);
+  assert.strictEqual(post.length, 0);
 });
 
-test("redName same source but different name -> posted (andere Person, gleiche Liste)", () => {
-  const other = entry("en:/wiki/Other_Person", {
-    lang: "en",
-    text: "Other Person, artist.",
-    redName: true,
-    listUrl: "https://en.wikipedia.org/wiki/Deaths_in_2026",
-    isHuman: false,
+// ---- Keine echten Tode verschlucken ----
+test("second member of the same band (other name) is posted", () => {
+  const e = entry("en:/wiki/Other_Member", {
+    lang: "en", text: "Other Member, 70, American bassist (Cameo).", qid: "Q922528", isHuman: false,
   });
-  const bySource = new Map([["denisivanov", new Set(["https://en.wikipedia.org/wiki/Deaths_in_2026"])]]);
-  const { post, bind } = planAnnouncements([other], {
-    qids: new Set(),
-    humanNames: new Set(),
-    humanNamesBySource: bySource,
+  const { post } = planAnnouncements([e], {
+    qids: new Set(["Q922528"]),
+    recent: [hist("Nathan Leftenant, 73, American funk musician (Cameo).", "Q922528", false)],
   });
-  assert.strictEqual(post.length, 1, "andere Person auf derselben Liste wird gepostet");
-  assert.strictEqual(bind.length, 0);
+  assert.strictEqual(post.length, 1);
+});
+
+test("same name, different age -> different person, posted", () => {
+  const e = entry("en:/wiki/Denis_Ivanov_(photographer)", {
+    lang: "en", text: "Denis Ivanov, 62, Russian photographer.", redName: true, isHuman: null,
+  });
+  const { post } = planAnnouncements([e], { recent: [hist("Denis Ivanov, 41, Russian footballer.", null, null)] });
+  assert.strictEqual(post.length, 1);
+});
+
+test("same name, two humans with different QIDs -> both are real, posted", () => {
+  const e = entry("en:/wiki/John_Smith_(actor)", { lang: "en", text: "John Smith, 80, actor.", qid: "Q2", isHuman: true });
+  const { post } = planAnnouncements([e], { recent: [hist("John Smith, 80, politician.", "Q1", true)] });
+  assert.strictEqual(post.length, 1);
+});
+
+test("red-link person already posted (no QID) -> bound", () => {
+  const e = entry("en:/wiki/Denis_Ivanov", {
+    lang: "en", text: "Denis Ivanov, 41, Russian footballer (Spartak).", redName: true, isHuman: null,
+  });
+  const { post } = planAnnouncements([e], { recent: [hist("Denis Ivanov, 41, Russian footballer (Spartak).", null, null)] });
+  assert.strictEqual(post.length, 0);
+});
+
+test("history older than the window is not used (caller passes only recent rows)", () => {
+  const e = entry("en:/wiki/Fresh", { lang: "en", text: "Fresh Name, 50, singer.", isHuman: true, qid: "Q5" });
+  const { post } = planAnnouncements([e], { recent: [] });
+  assert.strictEqual(post.length, 1);
 });
 
 test("QID announced more than 14 days ago stays in recentAnnouncedQids and stamps qid-history", () => {
@@ -280,7 +242,7 @@ test("QID announced more than 14 days ago stays in recentAnnouncedQids and stamp
       qid: "Q-OLD-14",
       isHuman: true,
     });
-    const { post, bind } = planAnnouncements([second], { qids, humanNames: new Set() });
+    const { post, bind } = planAnnouncements([second], { qids });
     assert.strictEqual(post.length, 0, "second sighting must not be posted");
     assert.ok(
       bind.some((b) => b.loserId === second.id && b.winnerId === second.id && b.reason === "qid-history")
