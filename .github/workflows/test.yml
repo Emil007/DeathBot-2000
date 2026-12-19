@@ -1,4 +1,4 @@
-name: Test (Node 20)
+name: Test
 
 on:
   push:
@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        node: [20, 22]
+        node: [22, 24]
     steps:
       - name: Checkout
         uses: actions/checkout@v4

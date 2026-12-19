@@ -8,3 +8,7 @@ data/custom_phrases.txt
 *.md
 .env
 .env.*
+test
+.github
+scratch
+*.sqlite

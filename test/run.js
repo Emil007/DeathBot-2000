@@ -29,7 +29,8 @@ if (!files.length) {
 let ok = true;
 for (const f of files) {
   console.log(`\n== ${path.relative(dir, f)} ==`);
-  const r = spawnSync(process.execPath, [f], { stdio: "inherit" });
+  const guard = path.join(dir, "helpers", "no-network.js");
+  const r = spawnSync(process.execPath, ["--require", guard, f], { stdio: "inherit" });
   if (r.status !== 0) {
     ok = false;
     console.error(`FAILED: ${f} (exit ${r.status})`);

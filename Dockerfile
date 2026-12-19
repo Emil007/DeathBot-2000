@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM node:20-bookworm-slim AS deps
+FROM node:22-bookworm-slim AS deps
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 make g++ \
@@ -7,19 +7,30 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
-FROM node:20-bookworm-slim
+FROM node:22-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production
 ENV DATA_DIR=/app/data
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates \
+    ca-certificates tini \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /app/data
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json package-lock.json ./
 COPY src ./src
-# NOTE: no inline VOLUME for /app/data. Declaring it here auto-creates an
-# anonymous volume that shadows bind mounts declared in docker-compose on
-# older Docker daemons (20.10), so the bot would start with a fresh empty DB.
-# Data persistence belongs in the compose file (volume: ./data:/app/data).
+COPY scripts ./scripts
+# Kein VOLUME hier: ein anonymes Volume würde auf älteren Docker-Versionen den
+# Bind-Mount aus der compose-Datei überdecken (Bot startet mit leerer DB).
+# Die Daten gehören in die compose-Datei (./data:/app/data).
+
+# Läuft bewusst als root: bestehende ./data-Ordner auf dem NAS gehören root.
+# Wer einen eigenen User will: "user: 1000:1000" in der compose-Datei setzen
+# und ./data vorher entsprechend chown'en.
+
+# Meldet "unhealthy", wenn der Wiki-Poll länger als 3 Intervalle steht.
+HEALTHCHECK --interval=5m --timeout=20s --start-period=10m --retries=2 \
+  CMD ["node", "src/ops/healthcheck.js"]
+
+# tini reicht SIGTERM sauber an Node weiter (Datenbank wird beim Stoppen geschlossen).
+ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["node", "src/index.js"]

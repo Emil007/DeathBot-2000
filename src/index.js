@@ -425,7 +425,46 @@ async function main() {
     }
   });
 
+  installShutdownHandlers(client, config);
   await client.login(config.token);
+}
+
+/**
+ * Sauberes Beenden (docker stop schickt SIGTERM): laufenden Poll/Restore
+ * abwarten, Discord trennen, Datenbank schließen (WAL wird dabei zurückgeschrieben).
+ * Unbehandelte Fehler landen im Log statt den Prozess still zu beenden.
+ */
+function installShutdownHandlers(client, config) {
+  let stopping = false;
+  const shutdown = async (signal) => {
+    if (stopping) return;
+    stopping = true;
+    console.log(`[shutdown] ${signal} received`);
+    const hardExit = setTimeout(() => process.exit(0), 8000);
+    hardExit.unref();
+    try {
+      // In die Warteschlange stellen = warten, bis der laufende Job fertig ist.
+      await require("./jobs/exclusive").exclusive(async () => {
+        try {
+          client.destroy();
+        } catch {
+          /* egal */
+        }
+        db.closeDb();
+      });
+    } catch (e) {
+      console.error("[shutdown] failed", e.message);
+    }
+    process.exit(0);
+  };
+  process.once("SIGTERM", () => shutdown("SIGTERM"));
+  process.once("SIGINT", () => shutdown("SIGINT"));
+  process.on("unhandledRejection", (reason) => {
+    console.error("[unhandledRejection]", reason);
+    logError(client, config, reason instanceof Error ? reason : new Error(String(reason)), {
+      where: "unhandledRejection",
+    }).catch(() => {});
+  });
 }
 
 // F18d: Export für Tests; beim normalen Start wird main() ausgeführt.
