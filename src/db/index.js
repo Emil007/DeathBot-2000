@@ -120,8 +120,15 @@ function ensureM3Schema() {
     db.exec("ALTER TABLE celebs ADD COLUMN retract_pending INTEGER NOT NULL DEFAULT 0");
   }
   const announcedCols = cols("announced_deaths");
-  if (announcedCols.size && !announcedCols.has("is_human")) {
-    db.exec("ALTER TABLE announced_deaths ADD COLUMN is_human INTEGER");
+  for (const [col, type] of [
+    ["is_human", "INTEGER"],
+    ["card_channel_id", "TEXT"],
+    ["card_message_id", "TEXT"],
+    ["card_retracted_at", "TEXT"],
+  ]) {
+    if (announcedCols.size && !announcedCols.has(col)) {
+      db.exec(`ALTER TABLE announced_deaths ADD COLUMN ${col} ${type}`);
+    }
   }
   const draftCols = cols("pick_drafts");
   if (draftCols.size && !draftCols.has("unlinked_ack")) {
@@ -2184,11 +2191,46 @@ function seedAllWikiSeen(entries) {
   tx(entries);
 }
 
+/** Discord-Nachricht einer geposteten All-Deaths-Karte merken (für spätere Rücknahme). */
+function setCardMessage(entryId, channelId, messageId) {
+  db.prepare(
+    `UPDATE announced_deaths SET card_channel_id = ?, card_message_id = ? WHERE entry_id = ?`
+  ).run(channelId ? String(channelId) : null, messageId ? String(messageId) : null, entryId);
+}
+
+/** Gepostete, nicht zurückgezogene Karten der letzten `days` Tage. */
+function recentCards(days) {
+  return db
+    .prepare(
+      `SELECT * FROM announced_deaths
+       WHERE card_message_id IS NOT NULL AND card_retracted_at IS NULL
+         AND announced_at >= datetime('now', ?)
+       ORDER BY announced_at ASC`
+    )
+    .all(`-${Number(days)} days`);
+}
+
+function markCardRetracted(entryId) {
+  db.prepare(`UPDATE announced_deaths SET card_retracted_at = datetime('now') WHERE entry_id = ?`).run(entryId);
+}
+
+/** Karte per Name suchen (für /karte-zurueck). Neueste zuerst. */
+function findCardsByName(query, days = 30) {
+  const like = `%${String(query || "").trim()}%`;
+  return db
+    .prepare(
+      `SELECT * FROM announced_deaths
+       WHERE name LIKE ? AND announced_at >= datetime('now', ?)
+       ORDER BY announced_at DESC LIMIT 10`
+    )
+    .all(like, `-${Number(days)} days`);
+}
+
 function deathsSinceHours(hours) {
   return db
     .prepare(
       `SELECT * FROM announced_deaths
-       WHERE announced_at >= datetime('now', ?)
+       WHERE announced_at >= datetime('now', ?) AND card_retracted_at IS NULL
        ORDER BY announced_at ASC`
     )
     .all(`-${hours} hours`);
@@ -2495,6 +2537,10 @@ function takePendingPaste(userId) {
 }
 
 module.exports = {
+  setCardMessage,
+  recentCards,
+  markCardRetracted,
+  findCardsByName,
   openDb,
   getDb,
   closeDb,

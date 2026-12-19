@@ -367,6 +367,83 @@ function adoptLegacyIds(database, entries, stamp) {
   return n;
 }
 
+/**
+ * Vandalismus-Schutz: Neue Einträge erst posten, wenn sie seit
+ * ALL_DEATHS_DELAY_MINUTES auf der Liste stehen. Bis dahin bleiben sie
+ * ungestempelt und kommen beim nächsten Poll wieder.
+ */
+function splitBySettleTime(database, entries, config, now = new Date()) {
+  const minutes = Number(config.allDeathsDelayMinutes) || 0;
+  if (minutes <= 0 || !entries.length) return { ready: entries, waiting: [] };
+  const cutoff = new Date(now.getTime() - minutes * 60000).toISOString().replace("T", " ").slice(0, 19);
+  const stmt = database.prepare("SELECT first_seen_at FROM wiki_seen WHERE entry_id = ?");
+  const ready = [];
+  const waiting = [];
+  for (const e of entries) {
+    const row = stmt.get(e.id);
+    if (row?.first_seen_at && row.first_seen_at <= cutoff) ready.push(e);
+    else waiting.push(e);
+  }
+  return { ready, waiting };
+}
+
+/** Höchstens so viele Karten pro Nacht zurückziehen; mehr deutet auf einen kaputten Scrape. */
+const MAX_CARD_RETRACTIONS_PER_RUN = 5;
+
+/**
+ * Gepostete All-Deaths-Karten der letzten Tage, deren Eintrag nicht mehr auf
+ * den Listen steht (weder unter seiner ID noch unter dem Personennamen), werden
+ * durchgestrichen. Läuft nur im nächtlichen Komplett-Scan.
+ */
+async function retractVanishedCards(client, config, poolEntries) {
+  const days = Number(config.allDeathsRetractDays) || 0;
+  if (days <= 0 || !poolEntries?.length) return 0;
+  const ids = new Set();
+  const names = new Set();
+  for (const e of poolEntries) {
+    ids.add(e.id);
+    if (e.legacyId) ids.add(e.legacyId);
+    const key = entryId.nameKey(deathBrief.personNameFromText(e.text));
+    if (key) names.add(key);
+  }
+  const gone = db.recentCards(days).filter((row) => {
+    if (ids.has(row.entry_id)) return false;
+    const key = entryId.nameKey(deathBrief.personNameFromText(row.name));
+    return !(key && names.has(key));
+  });
+  if (!gone.length) return 0;
+  if (gone.length > MAX_CARD_RETRACTIONS_PER_RUN) {
+    await log
+      .logEvent(client, config, {
+        kind: "card-retract-skipped",
+        summary: `${gone.length} Karten fehlen auf den Listen – zu viele, vermutlich unvollständiger Scan. Nichts zurückgezogen.`,
+      })
+      .catch(() => {});
+    return 0;
+  }
+  let n = 0;
+  for (const row of gone) {
+    const name = deathBrief.personNameFromText(row.name) || row.name;
+    const ok = await announce
+      .retractAllDeathCard(client, config, {
+        channelId: row.card_channel_id,
+        messageId: row.card_message_id,
+        name,
+      })
+      .catch(() => false);
+    db.markCardRetracted(row.entry_id);
+    if (ok) n++;
+    await log
+      .logEvent(client, config, {
+        kind: "card-retract",
+        summary: `All-Deaths-Karte zurückgezogen: ${name}`,
+        detail: ok ? "nicht mehr auf der Wikipedia-Liste" : "Nachricht nicht gefunden, nur als zurückgezogen markiert",
+      })
+      .catch(() => {});
+  }
+  return n;
+}
+
 function resolveScope(mode) {
   // Nicht live und der erste Jahres-Seed ist durch: nur noch das recente Fenster,
   // nicht noch einmal das ganze Jahr.
@@ -975,7 +1052,15 @@ async function runWikiPollInner(client, config, { mode = "live" } = {}) {
     } else if (announceCards) {
       const candidates = [...uniqueNewEn, ...newDeOnly];
       const deferredIds = new Set(deferredDeEn.map((t) => t.deId));
-      const resolvable = candidates.filter((e) => !deferredIds.has(e.id));
+      const { ready, waiting } = splitBySettleTime(database, candidates, config, now);
+      if (waiting.length) {
+        console.log(
+          new Date().toISOString(),
+          `[poll] ${waiting.length} new entries wait for the next poll (vandalism guard)`
+        );
+      }
+      const waitingIds = new Set(waiting.map((e) => e.id));
+      const resolvable = ready.filter((e) => !deferredIds.has(e.id));
       await resolveBriefs(resolvable, config);
 
       const { post, bind, defer } = announceDedup.planAnnouncements(resolvable, dedupHistory(now));
@@ -989,11 +1074,12 @@ async function runWikiPollInner(client, config, { mode = "live" } = {}) {
 
       for (const e of post) {
         try {
-          await announce.announceAllDeath(client, config, e, {
+          const sent = await announce.announceAllDeath(client, config, e, {
             isDeOnly: e.lang === "de",
             brief: e.brief || undefined,
           });
           stamp.markAnnounced(e.id, null, e.resolved?.qid || null, e.resolved?.isHuman ?? null);
+          if (sent?.messageId) db.setCardMessage(e.id, sent.channelId, sent.messageId);
           postedCards += 1;
         } catch (err) {
           console.error("[poll] all-death", e.lang, err.message);
@@ -1026,7 +1112,13 @@ async function runWikiPollInner(client, config, { mode = "live" } = {}) {
         }
       }
       for (const t of deferredDeEn) {
+        if (waitingIds.has(t.enId)) continue;
         if (stamp.isAnnounced(t.enId)) stamp.markAnnounced(t.deId);
+      }
+      if (mode === "nightly") {
+        await retractVanishedCards(client, config, poolEntries).catch((err) =>
+          console.error("[poll] card retraction failed", err.message)
+        );
       }
     } else {
       for (const e of [...uniqueNewEn, ...newDeOnly]) stamp.markAnnounced(e.id);
@@ -1237,4 +1329,12 @@ function startWikiPoller(client, config) {
   console.log(`[nightly] scheduled at hour ${hour} tz=${config.tz}`);
 }
 
-module.exports = { runWikiPoll, startWikiPoller, scrapeAll, adoptLegacyIds, dedupHistory };
+module.exports = {
+  runWikiPoll,
+  startWikiPoller,
+  scrapeAll,
+  adoptLegacyIds,
+  dedupHistory,
+  splitBySettleTime,
+  retractVanishedCards,
+};

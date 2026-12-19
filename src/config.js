@@ -97,6 +97,13 @@ function loadConfig() {
     // Hunderte Seiten, während die eigene Tipp-Liste gebremst wird.
     wikiDailyQuota: intEnv("WIKI_DAILY_QUOTA", 50),
     deathConfirmDays: intEnv("DEATH_CONFIRM_DAYS", 7),
+    // Vandalismus-Schutz: Eine All-Deaths-Karte geht erst raus, wenn der
+    // Eintrag mindestens so viele Minuten auf der Liste steht (also beim
+    // nächsten Poll noch da ist). 0 = sofort posten.
+    allDeathsDelayMinutes: intEnv("ALL_DEATHS_DELAY_MINUTES", 20),
+    // Gepostete All-Deaths-Karten, deren Eintrag innerhalb dieser Tage wieder
+    // von der Liste verschwindet, werden durchgestrichen. 0 = aus.
+    allDeathsRetractDays: intEnv("ALL_DEATHS_RETRACT_DAYS", 7),
     nightlyFullScrapeHour: intEnv("NIGHTLY_FULL_SCRAPE_HOUR", 3),
     userAgent: optional(
       "USER_AGENT",

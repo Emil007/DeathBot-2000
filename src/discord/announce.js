@@ -628,7 +628,7 @@ async function announceAllDeath(client, config, entry, { isDeOnly = false, brief
   const image = await resolveDeathImage(brief, entry, config.userAgent);
   if (image) embed.setThumbnail(image);
 
-  await sendPayload(channel, channelId, { embeds: [embed] }, client, config, "announceAllDeath");
+  const sent = await sendPayload(channel, channelId, { embeds: [embed] }, client, config, "announceAllDeath");
 
   try {
     const { recordAllDeathAnnounce } = require("./presence");
@@ -636,6 +636,31 @@ async function announceAllDeath(client, config, entry, { isDeOnly = false, brief
   } catch (e) {
     console.warn("[presence] update failed", e.message);
   }
+  return { channelId, messageId: sent?.id || null };
+}
+
+/**
+ * Eine bereits gepostete All-Deaths-Karte als zurückgezogen markieren
+ * (durchgestrichener Titel + Hinweis). Die Karte bleibt stehen, damit
+ * nachvollziehbar ist, was passiert ist.
+ */
+async function retractAllDeathCard(client, config, { channelId, messageId, name, reason }) {
+  const channel = await client.channels.fetch(channelId).catch(() => null);
+  if (!channel?.messages?.fetch) return false;
+  const message = await channel.messages.fetch(messageId).catch(() => null);
+  if (!message) return false;
+  const old = message.embeds?.[0];
+  const title = sanitizeDisplayName(name || old?.title || "Eintrag");
+  const embed = (old ? EmbedBuilder.from(old) : new EmbedBuilder())
+    .setColor(0x555555)
+    .setTitle(`~~${title.replace(/^[🌍🇩🇪]\s*/u, "")}~~ — zurückgezogen`.slice(0, 256))
+    .setDescription(
+      reason ||
+        "Der Eintrag wurde von der Wikipedia-Todesliste wieder entfernt (vermutlich Vandalismus oder ein Irrtum)."
+    )
+    .setThumbnail(null);
+  await message.edit({ embeds: [embed], ...mentionOpts() });
+  return true;
 }
 
 async function announceDailySummary(client, config) {
@@ -851,6 +876,7 @@ async function announceSimulatedDeath(
 }
 
 module.exports = {
+  retractAllDeathCard,
   processDeathpoolHit,
   entryDeathDateIso,
   replayUnannounced,

@@ -81,7 +81,7 @@ function insertCeleb(fields) {
 
 describe("poll orchestration", { concurrency: false }, () => {
   before(() => {
-    config = loadConfig();
+    config = { ...loadConfig(), allDeathsDelayMinutes: 0 };
     db.openDb(config);
     db.setSeasonLive(false);
     scraperEn.scrapeEn = async (_ua, opts) => {
