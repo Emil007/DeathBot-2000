@@ -7,7 +7,9 @@
     "start": "node src/index.js",
     "generate-phrases": "node scripts/generate-phrases.js",
     "test": "node test/run.js",
-    "prune-junk": "node scripts/prune-junk-announcements.js"
+    "prune-junk": "node scripts/prune-junk-announcements.js",
+    "lint": "eslint src scripts",
+    "verify": "node scripts/verify-load.js && node scripts/verify-slash.js"
   },
   "engines": {
     "node": ">=22"
@@ -19,5 +21,9 @@
     "cheerio": "^1.0.0",
     "discord.js": "^14.28.1",
     "node-cron": "^4.6.0"
+  },
+  "devDependencies": {
+    "eslint": "^9.39.5",
+    "globals": "^15.15.0"
   }
 }

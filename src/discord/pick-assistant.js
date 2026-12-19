@@ -122,28 +122,11 @@ const memoryUnlinkedAck = new Set();
 let ackColumnKnown = null;
 
 function loadSafeText() {
-  try {
-    return require("./safe-text");
-  } catch (e) {
-    if (e && e.code === "MODULE_NOT_FOUND") {
-      return {
-        sanitizeDisplayName: fallbackSanitize,
-        mentionOpts: () => ({ allowedMentions: { parse: [] } }),
-      };
-    }
-    throw e;
-  }
+  return require("./safe-text");
 }
 
 function loadWikiGate() {
-  try {
-    return require("../wiki/gate");
-  } catch (e) {
-    if (e && e.code === "MODULE_NOT_FOUND") {
-      return { withWikiSlot: (fn) => fn(), allowUserWiki: () => true };
-    }
-    throw e;
-  }
+  return require("../wiki/gate");
 }
 
 const safeText = loadSafeText();

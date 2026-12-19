@@ -6,24 +6,7 @@ const { usageReply } = require("../usage");
 const { mentionOpts, sanitizeDisplayName } = loadSafeText();
 
 function loadSafeText() {
-  try {
-    const t = require("../safe-text");
-    if (typeof t.mentionOpts === "function" && typeof t.sanitizeDisplayName === "function") return t;
-  } catch (e) {
-    if (e.code !== "MODULE_NOT_FOUND") throw e;
-  }
-  return {
-    mentionOpts: () => ({ allowedMentions: { parse: [] } }),
-    sanitizeDisplayName(raw) {
-      let s = raw == null ? "" : String(raw);
-      s = s.replace(/\p{Cc}/gu, "").replace(/[\u2028\u2029]/g, "");
-      s = s.replace(/[*_~|`<>@()[\]]/g, "");
-      s = s.replace(/\s+/gu, " ").trim();
-      const chars = Array.from(s);
-      if (chars.length > 80) s = chars.slice(0, 80).join("").trim();
-      return s || "\u201EUnbenannt\u201C";
-    },
-  };
+  return require("../safe-text");
 }
 
 async function say(msg, content) {

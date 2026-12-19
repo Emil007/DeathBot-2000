@@ -3,7 +3,6 @@ const { normalizeWikiUrl } = require("../../wiki/page-lookup");
 
 const RETRY_DELAY_MS = 2000;
 const SNOWFLAKE = /^\d{16,20}$/;
-const UNNAMED = "„Unbenannt“";
 
 const DM_FOREIGN_LIST = "Fremde Listen nur in der Guild — schreib `!liste @User` dort.";
 
@@ -11,40 +10,7 @@ const NOT_REGISTERED =
   "Du bist noch nicht angemeldet. Schreib mir die Namen per DM, oder in der Guild `/picks`. Ein Admin-Import ist dafür nicht nötig.";
 const NEED_MENTION = "Nenn die Person als Mention.";
 
-/**
- * M1 liefert sanitizeDisplayName / mentionOpts. Fehlt das Modul in diesem
- * Workspace, gilt derselbe Vertrag lokal, bis die Datei beim Merge da ist.
- */
-function loadSafeText() {
-  try {
-    require.resolve("../safe-text");
-  } catch (err) {
-    if (err.code !== "MODULE_NOT_FOUND") throw err;
-    return null;
-  }
-  return require("../safe-text");
-}
-
-const safeText = loadSafeText();
-
-function fallbackSanitize(raw) {
-  let s = String(raw ?? "");
-  s = s.replace(/[\u0000-\u001F\u007F\u2028\u2029]/g, " ");
-  s = s.replace(/[*_~|`<>@\[\]()]/g, "");
-  s = s.replace(/\s+/g, " ").trim();
-  if (s.length > 80) s = s.slice(0, 80).trim();
-  return s || UNNAMED;
-}
-
-function sanitizeDisplayName(raw) {
-  if (typeof safeText?.sanitizeDisplayName === "function") return safeText.sanitizeDisplayName(raw);
-  return fallbackSanitize(raw);
-}
-
-function mentionOpts() {
-  if (typeof safeText?.mentionOpts === "function") return safeText.mentionOpts();
-  return { allowedMentions: { parse: [] } };
-}
+const { sanitizeDisplayName, mentionOpts } = require("../safe-text");
 
 function oneLine(raw) {
   return String(raw ?? "")

@@ -3,41 +3,8 @@ const cheerio = require("cheerio");
 const { personEntryId } = require("./entry-id");
 const { personNameFromText } = require("./death-brief");
 
-function calendarParts(instant, timeZone) {
-  const date = instant instanceof Date ? instant : new Date(instant);
-  const fmt = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  });
-  const parts = fmt.formatToParts(date);
-  const pick = (type) => parts.find((p) => p.type === type).value;
-  return { year: Number(pick("year")), month: Number(pick("month")) };
-}
-
-function timeModuleMissing(err) {
-  if (!err || err.code !== "MODULE_NOT_FOUND") return false;
-  const first = String(err.message || "").split("\n")[0];
-  return /[/\\]db[/\\]time(?:\.js)?['"]?\s*$/.test(first);
-}
-
-/**
- * Year and month come from M1 `calendarYear` / `calendarMonthIndex`.
- * Missing `src/db/time.js` uses the same Intl rules — never getFullYear()/getMonth().
- */
 function calendarApi() {
-  if (calendarApi.mod) return calendarApi.mod;
-  try {
-    calendarApi.mod = require("../db/time");
-  } catch (err) {
-    if (!timeModuleMissing(err)) throw err;
-    calendarApi.mod = {
-      calendarYear: (instant, timeZone) => calendarParts(instant, timeZone).year,
-      calendarMonthIndex: (instant, timeZone) => calendarParts(instant, timeZone).month - 1,
-    };
-  }
-  return calendarApi.mod;
+  return require("../db/time");
 }
 
 function scrapeCalendar(opts = {}) {
@@ -93,22 +60,6 @@ function wikiPathFromHref(href, lang = "en") {
   // Skip namespaces: Category:, File:, Template:, Special:, etc.
   if (title.includes(":")) return null;
   return path;
-}
-
-function firstPersonLink($el, lang) {
-  const anchors = $el.find("a").toArray();
-  for (const a of anchors) {
-    const href = $el.find(a).attr("href") || a.attribs?.href;
-    const path = wikiPathFromHref(href, lang);
-    if (path) return path;
-  }
-  // cheerio element form
-  for (const a of anchors) {
-    const href = cheerio.load(a)("a").attr("href") || (a.attribs && a.attribs.href);
-    const path = wikiPathFromHref(href, lang);
-    if (path) return path;
-  }
-  return null;
 }
 
 /**
@@ -238,8 +189,6 @@ function extractEntriesFromHtml(html, lang, listUrl) {
     });
   });
 
-  // listUrl übergeben wir über einen Closure-Global, gesetzt von scrapeUrl.
-  listUrlRef = null;
   return entries;
 }
 

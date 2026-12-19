@@ -49,86 +49,11 @@ let onceListener = null;
 let waitTimer = null;
 
 function loadSetupState() {
-  try {
-    return require("./setup-state");
-  } catch (e) {
-    if (e && (e.code === "MODULE_NOT_FOUND" || e.code === "ERR_MODULE_NOT_FOUND")) {
-      // ANNAHME: M5 ist in diesem Workspace noch nicht gemerged. Der Fallback
-      // spricht dieselbe Signatur; sobald setup-state.js liegt, wird er benutzt.
-      console.warn("[channel-setup] setup-state.js fehlt — Vertrags-Fallback, bis M5 gemerged ist.");
-      return createFallbackSetupState();
-    }
-    throw e;
-  }
+  return require("./setup-state");
 }
 
-function createFallbackSetupState() {
-  const open = new Map();
-  return {
-    markOpen(seasonId, data) {
-      const key = String(seasonId);
-      const prev = open.get(key);
-      if (prev) {
-        Object.assign(prev, data);
-        return prev;
-      }
-      const entry = { deciding: false, pendingPickId: null, ...data };
-      open.set(key, entry);
-      return entry;
-    },
-    getOpen(seasonId) {
-      return open.get(String(seasonId)) || null;
-    },
-    isAnyOpen() {
-      return open.size > 0;
-    },
-    clearOpen(seasonId) {
-      open.delete(String(seasonId));
-    },
-    retarget(oldSeasonId, newSeasonId) {
-      const oldKey = String(oldSeasonId);
-      const newKey = String(newSeasonId);
-      if (oldKey === newKey) return open.get(oldKey) || null;
-      const entry = open.get(oldKey);
-      if (!entry) return open.get(newKey) || null;
-      open.delete(oldKey);
-      const dest = open.get(newKey);
-      if (dest) {
-        Object.assign(dest, entry, { deciding: dest.deciding || entry.deciding });
-        return dest;
-      }
-      open.set(newKey, entry);
-      return entry;
-    },
-    tryBeginDecide(seasonId) {
-      const entry = open.get(String(seasonId));
-      if (!entry || entry.deciding) return false;
-      entry.deciding = true;
-      return true;
-    },
-    abortDecide(seasonId) {
-      const entry = open.get(String(seasonId));
-      if (entry) entry.deciding = false;
-    },
-    _clearAll() {
-      open.clear();
-    },
-  };
-}
-
-let mentionOptsImpl = null;
-let mentionOptsLoaded = false;
 function mentionOpts() {
-  if (!mentionOptsLoaded) {
-    mentionOptsLoaded = true;
-    try {
-      const mod = require("../discord/safe-text");
-      if (typeof mod.mentionOpts === "function") mentionOptsImpl = mod.mentionOpts;
-    } catch (e) {
-      if (e && e.code !== "MODULE_NOT_FOUND" && e.code !== "ERR_MODULE_NOT_FOUND") throw e;
-    }
-  }
-  return mentionOptsImpl ? mentionOptsImpl() : { allowedMentions: { parse: [] } };
+  return require("../discord/safe-text").mentionOpts();
 }
 
 function lockChannelName(name, fn) {
@@ -400,7 +325,6 @@ async function replayUnannounced(client, config, where) {
       await announce.replayUnannounced(client, config);
     }
   } catch (e) {
-    if (e && (e.code === "MODULE_NOT_FOUND" || e.code === "ERR_MODULE_NOT_FOUND")) return;
     console.error(`[channel-setup] replayUnannounced (${where}) failed:`, e.message);
     await logError(client, config, e, { where: `channel-setup replayUnannounced ${where}` });
   }

@@ -19,47 +19,8 @@ const QUEUE_INTERVAL_MS = 1000;
 let queue = [];
 let consumerRunning = false;
 const warnedOnce = new Set();
-let safeTextCache = null;
-
-function isMissingModule(err, request) {
-  if (!err || err.code !== "MODULE_NOT_FOUND") return false;
-  const first = String(err.message || "").split("\n")[0];
-  return first.includes(request);
-}
-
-// Vertrag von M1 (src/discord/safe-text.js). Nur wenn das Modul in diesem
-// Workspace noch fehlt — nach dem Merge gewinnt der echte Export.
-function fallbackSanitizeDisplayName(raw) {
-  let s = String(raw ?? "");
-  s = s.replace(/[\u0000-\u001F\u007F\u2028\u2029]/g, " ");
-  s = s.replace(/[*_~|`<>@\[\]()]/g, "");
-  s = s.replace(/\s+/g, " ").trim();
-  if (s.length > 80) s = s.slice(0, 80).trim();
-  return s || "Unbenannt";
-}
-
 function safeText() {
-  if (safeTextCache) return safeTextCache;
-  let mod = null;
-  try {
-    mod = require("./safe-text");
-  } catch (e) {
-    if (!isMissingModule(e, "./safe-text")) throw e;
-  }
-  if (mod) {
-    if (typeof mod.sanitizeDisplayName !== "function" || typeof mod.mentionOpts !== "function") {
-      throw new Error("src/discord/safe-text.js must export sanitizeDisplayName and mentionOpts");
-    }
-    safeTextCache = mod;
-    return safeTextCache;
-  }
-  safeTextCache = {
-    sanitizeDisplayName: fallbackSanitizeDisplayName,
-    mentionOpts() {
-      return { allowedMentions: { parse: [] } };
-    },
-  };
-  return safeTextCache;
+  return require("./safe-text");
 }
 
 /**
@@ -190,7 +151,6 @@ function _resetForTest() {
   queue = [];
   consumerRunning = false;
   warnedOnce.clear();
-  safeTextCache = null;
 }
 
 module.exports = { logEvent, logError, scrubText, _resetForTest };

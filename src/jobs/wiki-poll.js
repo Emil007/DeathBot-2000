@@ -50,16 +50,7 @@ function guildUnavailable(client) {
 }
 
 function timeApi() {
-  try {
-    const t = require("../db/time");
-    if (typeof t.calendarDate === "function" && typeof t.addCalendarDays === "function") return t;
-  } catch (e) {
-    if (e.code !== "MODULE_NOT_FOUND") throw e;
-  }
-  return {
-    calendarDate: calendarDateFallback,
-    addCalendarDays: addCalendarDaysFallback,
-  };
+  return require("../db/time");
 }
 
 function asDate(instant) {
@@ -70,56 +61,12 @@ function asDate(instant) {
   return new Date(s);
 }
 
-function calendarDateFallback(instant, timeZone) {
-  const d = asDate(instant);
-  if (Number.isNaN(d.getTime())) return null;
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: timeZone || "UTC",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(d);
-}
-
-function addCalendarDaysFallback(yyyyMmDd, n) {
-  const [y, m, d] = String(yyyyMmDd).split("-").map((x) => parseInt(x, 10));
-  if (!y || !m || !d) return null;
-  const dt = new Date(Date.UTC(y, m - 1, d + n));
-  const yyyy = dt.getUTCFullYear();
-  const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
-  const dd = String(dt.getUTCDate()).padStart(2, "0");
-  return `${yyyy}-${mm}-${dd}`;
-}
-
 function safeTextApi() {
-  try {
-    const t = require("../discord/safe-text");
-    if (typeof t.mentionOpts === "function" && typeof t.sanitizeDisplayName === "function") return t;
-  } catch (e) {
-    if (e.code !== "MODULE_NOT_FOUND") throw e;
-  }
-  return {
-    mentionOpts: () => ({ allowedMentions: { parse: [] } }),
-    sanitizeDisplayName: sanitizeDisplayNameFallback,
-  };
-}
-
-function sanitizeDisplayNameFallback(raw) {
-  let s = String(raw ?? "")
-    .replace(/[\u0000-\u001f\u007f]/g, " ")
-    .replace(/[*_~|`<>@\[\]()]/g, "");
-  s = s.replace(/\s+/g, " ").trim().slice(0, 80);
-  return s || "Unbenannt";
+  return require("../discord/safe-text");
 }
 
 function getWithWikiSlot() {
-  try {
-    const gate = require("../wiki/gate");
-    if (typeof gate.withWikiSlot === "function") return gate.withWikiSlot;
-  } catch (e) {
-    if (e.code !== "MODULE_NOT_FOUND") throw e;
-  }
-  return (fn) => fn();
+  return require("../wiki/gate").withWikiSlot;
 }
 
 /**

@@ -3,12 +3,7 @@ const { respondPick } = require("../pick-assistant");
 const { logError } = require("../log");
 
 function mentionOpts() {
-  try {
-    return require("../safe-text").mentionOpts();
-  } catch (e) {
-    if (e && e.code === "MODULE_NOT_FOUND") return { allowedMentions: { parse: [] } };
-    throw e;
-  }
+  return require("../safe-text").mentionOpts();
 }
 
 const cmd = {

@@ -22,73 +22,11 @@ const { sanitizeDisplayName, mentionOpts } = loadSafeText();
 const CHANNEL_LOG_CODES = new Set([10003, 50001, 50013]);
 
 function loadTimeApi() {
-  try {
-    const t = require("../db/time");
-    if (typeof t.parseCalendarDate === "function" && typeof t.calendarDate === "function") return t;
-  } catch (e) {
-    if (e.code !== "MODULE_NOT_FOUND") throw e;
-  }
-  return { parseCalendarDate: parseCalendarDateFallback, calendarDate: calendarDateFallback };
+  return require("../db/time");
 }
 
 function loadSafeText() {
-  try {
-    const t = require("./safe-text");
-    if (typeof t.sanitizeDisplayName === "function" && typeof t.mentionOpts === "function") return t;
-  } catch (e) {
-    if (e.code !== "MODULE_NOT_FOUND") throw e;
-  }
-  return {
-    sanitizeDisplayName: sanitizeDisplayNameFallback,
-    mentionOpts: () => ({ allowedMentions: { parse: [] } }),
-  };
-}
-
-function parseCalendarDateFallback(s) {
-  if (typeof s !== "string") return null;
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
-  if (!match) return null;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const utc = new Date(Date.UTC(year, month - 1, day));
-  if (
-    utc.getUTCFullYear() !== year ||
-    utc.getUTCMonth() !== month - 1 ||
-    utc.getUTCDate() !== day
-  ) {
-    return null;
-  }
-  return s;
-}
-
-function calendarDateFallback(instant, timeZone) {
-  const date = instant instanceof Date ? instant : new Date(instant);
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(date);
-  const map = {};
-  for (const part of parts) {
-    if (part.type === "year" || part.type === "month" || part.type === "day") {
-      map[part.type] = part.value;
-    }
-  }
-  return `${map.year}-${String(map.month).padStart(2, "0")}-${String(map.day).padStart(2, "0")}`;
-}
-
-function sanitizeDisplayNameFallback(raw) {
-  const unnamed = "\u201EUnbenannt\u201C";
-  let s = raw == null ? "" : String(raw);
-  s = s.replace(/\p{Cc}/gu, "");
-  s = s.replace(/[\u2028\u2029]/g, "");
-  s = s.replace(/[*_~|`<>@()[\]]/g, "");
-  s = s.replace(/\s+/gu, " ").trim();
-  const chars = Array.from(s);
-  if (chars.length > 80) s = chars.slice(0, 80).join("").trim();
-  return s || unnamed;
+  return require("./safe-text");
 }
 
 function emojiBanner(config) {

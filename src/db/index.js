@@ -7,60 +7,7 @@ let db = null;
 // nicht mit dem Prozess-Offset und nicht mit toISOString().slice(0, 10).
 let dbTz = "Europe/Vienna";
 
-// M1 legt src/db/time.js an. Fehlt das Modul in diesem Workspace noch, gelten
-// dieselben Verträge lokal, damit der DB-Kern vor dem Merge lauffähig bleibt.
-function calendarDateFallback(instant, timeZone) {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: timeZone || "UTC",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(instant);
-}
-
-function parseCalendarDateFallback(s) {
-  if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
-  const y = Number(s.slice(0, 4));
-  const m = Number(s.slice(5, 7));
-  const d = Number(s.slice(8, 10));
-  const utc = new Date(Date.UTC(y, m - 1, d));
-  if (utc.getUTCFullYear() !== y || utc.getUTCMonth() !== m - 1 || utc.getUTCDate() !== d) {
-    return null;
-  }
-  return s;
-}
-
-function addCalendarDaysFallback(yyyyMmDd, n) {
-  const parsed = parseCalendarDateFallback(yyyyMmDd);
-  if (!parsed) throw new Error(`Ungültiges Kalenderdatum: ${yyyyMmDd}`);
-  const y = Number(parsed.slice(0, 4));
-  const m = Number(parsed.slice(5, 7));
-  const d = Number(parsed.slice(8, 10));
-  const utc = new Date(Date.UTC(y, m - 1, d));
-  utc.setUTCDate(utc.getUTCDate() + Number(n));
-  const yy = utc.getUTCFullYear();
-  const mm = String(utc.getUTCMonth() + 1).padStart(2, "0");
-  const dd = String(utc.getUTCDate()).padStart(2, "0");
-  return `${yy}-${mm}-${dd}`;
-}
-
-let calendarDate = calendarDateFallback;
-let parseCalendarDate = parseCalendarDateFallback;
-let addCalendarDays = addCalendarDaysFallback;
-try {
-  const time = require("./time");
-  if (
-    typeof time.calendarDate === "function" &&
-    typeof time.parseCalendarDate === "function" &&
-    typeof time.addCalendarDays === "function"
-  ) {
-    calendarDate = time.calendarDate;
-    parseCalendarDate = time.parseCalendarDate;
-    addCalendarDays = time.addCalendarDays;
-  }
-} catch (e) {
-  if (e.code !== "MODULE_NOT_FOUND") throw e;
-}
+const { calendarDate, parseCalendarDate, addCalendarDays } = require("./time");
 
 function openDb(config) {
   dbTz = (config && config.tz) || "Europe/Vienna";
@@ -1139,17 +1086,6 @@ function addDraftNames(draftId, names, opts = {}) {
   // Duplikate zählen hier NICHT als truncated — sie werden separat gemeldet.
   const processed = added + duplicates.length;
   return { added, duplicates, truncated: processed < names.length, limit: maxNames };
-}
-
-/** Maximale Namen in einem Draft (Karte selbst, 25 eingebettete Felder -> Sicherheit). */
-const MAX_DRAFT_NAME_CHARS = 600;
-
-/** Maximale Gesamtlänge aller rohen Namen (Discord-Limit + UI-Handling). */
-function draftCharBudget(draftId) {
-  const row = db
-    .prepare("SELECT COALESCE(SUM(LENGTH(raw_name)), 0) AS total FROM pick_draft_entries WHERE draft_id = ?")
-    .get(draftId);
-  return row ? row.total : 0;
 }
 
 function resetUnlinkedAck(draftId) {

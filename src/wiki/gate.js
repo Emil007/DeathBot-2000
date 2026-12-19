@@ -7,7 +7,7 @@
  * two layers deadlock as soon as both slots are busy.
  *
  * allowUserWiki allows a per-user, per-calendar-day quota of Wikipedia
- * resolutions (default 40, configurable via config.wikiDailyQuota).
+ * resolutions (WIKI_DAILY_QUOTA, default 50, 0 = unlimited).
  * A missing user id is the poller: it is not counted and only hits the slot cap.
  */
 
@@ -22,42 +22,7 @@ const slotQueue = [];
 
 const dailyCounts = new Map();
 
-function fallbackCalendarDate(instant, timeZone) {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(instant);
-}
-
-function missingTimeModule(err) {
-  if (!err || err.code !== "MODULE_NOT_FOUND") return false;
-  const first = String(err.message).split("\n")[0];
-  return (
-    first === "Cannot find module '../db/time'" ||
-    first === "Cannot find module '../db/time.js'" ||
-    /Cannot find module '.*[/\\]db[/\\]time(?:\.js)?'$/.test(first)
-  );
-}
-
-function loadCalendarDate() {
-  try {
-    const time = require("../db/time");
-    if (typeof time.calendarDate !== "function") {
-      throw new Error("src/db/time.js must export calendarDate");
-    }
-    return time.calendarDate;
-  } catch (err) {
-    // ANNAHME: M1 owns src/db/time.js and is not in this workspace yet.
-    // The fallback is the contract's en-CA calendar day. Once the module
-    // exists, its calendarDate is used and a broken export still throws.
-    if (!missingTimeModule(err)) throw err;
-    return fallbackCalendarDate;
-  }
-}
-
-const calendarDate = loadCalendarDate();
+const { calendarDate } = require("../db/time");
 
 function pumpSlots() {
   while (activeSlots < MAX_SLOTS && slotQueue.length > 0) {

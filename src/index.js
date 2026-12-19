@@ -4,6 +4,7 @@ const {
   Partials,
   MessageFlags,
 } = require("discord.js");
+const { isDiscordUnavailable } = require("./discord/errors");
 const { loadConfig } = require("./config");
 const db = require("./db");
 const { loadCommands } = require("./discord/commands");
@@ -15,7 +16,7 @@ const {
   tryConsumeReviewUrl,
 } = require("./discord/celeb-review");
 const { fromInteraction } = require("./discord/msg-adapter");
-const { logEvent, logError } = require("./discord/log");
+const { logError } = require("./discord/log");
 const { registerSlashCommands } = require("./discord/slash");
 const { suggestCommands } = require("./discord/usage");
 const { startWikiPoller } = require("./jobs/wiki-poll");
@@ -66,21 +67,7 @@ function rebuildPrefixArgs(parts) {
   return out;
 }
 
-function isMissingModule(err, request) {
-  if (!err || err.code !== "MODULE_NOT_FOUND") return false;
-  const first = String(err.message || "").split("\n")[0];
-  return first.includes(request);
-}
-
-function mentionOpts() {
-  try {
-    return require("./discord/safe-text").mentionOpts();
-  } catch (e) {
-    if (!isMissingModule(e, "./discord/safe-text")) throw e;
-    // ANNAHME: M1-Modul fehlt in diesem Workspace. Vertragswert, bis safe-text.js da ist.
-    return { allowedMentions: { parse: [] } };
-  }
-}
+const { mentionOpts } = require("./discord/safe-text");
 
 function withMentions(payload) {
   if (typeof payload === "string") return { content: payload, ...mentionOpts() };
@@ -90,27 +77,6 @@ function withMentions(payload) {
 function isUnknownInteraction(err) {
   const code = Number(err?.code ?? err?.rawError?.code);
   return code === 10062 || code === 50027;
-}
-
-function isDiscordUnavailable(err, guild) {
-  if (guild && guild.available === false) return true;
-  const status = Number(err?.status ?? err?.httpStatus ?? err?.response?.status);
-  if (status === 429 || (status >= 500 && status <= 599)) return true;
-  const code = err?.code;
-  if (
-    code === "ECONNABORTED" ||
-    code === "ETIMEDOUT" ||
-    code === "ECONNRESET" ||
-    code === "EAI_AGAIN" ||
-    code === "ENOTFOUND" ||
-    code === "UND_ERR_CONNECT_TIMEOUT" ||
-    code === "UND_ERR_HEADERS_TIMEOUT" ||
-    code === "UND_ERR_BODY_TIMEOUT"
-  ) {
-    return true;
-  }
-  const msg = String(err?.message || "").toLowerCase();
-  return msg.includes("timeout") || msg.includes("timed out") || msg.includes("rate limit");
 }
 
 /**

@@ -1,33 +1,8 @@
 function loadParseCalendarDate() {
-  try {
-    return require("../db/time").parseCalendarDate;
-  } catch (err) {
-    // ANNAHME: M1 legt src/db/time.js an. Bis das Modul im Workspace liegt,
-    // gilt hier derselbe Kalendervertrag (Roundtrip über Date.UTC).
-    if (err.code !== "MODULE_NOT_FOUND") throw err;
-    return fallbackParseCalendarDate;
-  }
+  return require("../db/time").parseCalendarDate;
 }
 
 const parseCalendarDate = loadParseCalendarDate();
-
-function fallbackParseCalendarDate(s) {
-  if (typeof s !== "string") return null;
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
-  if (!match) return null;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const utc = new Date(Date.UTC(year, month - 1, day));
-  if (
-    utc.getUTCFullYear() !== year ||
-    utc.getUTCMonth() !== month - 1 ||
-    utc.getUTCDate() !== day
-  ) {
-    return null;
-  }
-  return s;
-}
 
 /** ISO-Kandidat aus den bekannten Sheet-Formen, sonst null (kein Datum). */
 function calendarCandidate(raw) {

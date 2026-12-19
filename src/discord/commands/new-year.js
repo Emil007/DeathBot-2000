@@ -9,12 +9,7 @@ const DATE_INVALID =
   "Datum muss YYYY-MM-DD sein, und es muss ein echtes Kalenderdatum sein.";
 
 function loadTime() {
-  try {
-    return require("../../db/time");
-  } catch (e) {
-    if (e.code !== "MODULE_NOT_FOUND" || !String(e.message).includes("db/time")) throw e;
-    return null;
-  }
+  return require("../../db/time");
 }
 
 function parseCalendarDate(s) {
@@ -43,12 +38,7 @@ function calendarYear(instant, timeZone) {
 }
 
 function mentionOpts() {
-  try {
-    return require("../safe-text").mentionOpts();
-  } catch (e) {
-    if (e.code !== "MODULE_NOT_FOUND" || !String(e.message).includes("safe-text")) throw e;
-    return { allowedMentions: { parse: [] } };
-  }
+  return require("../safe-text").mentionOpts();
 }
 
 function isTokenBurned(err) {

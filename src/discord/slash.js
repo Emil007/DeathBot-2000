@@ -1,4 +1,5 @@
 const crypto = require("crypto");
+const { isDiscordUnavailable } = require("./errors");
 const {
   SlashCommandBuilder,
   ApplicationCommandOptionType,
@@ -86,27 +87,6 @@ function buildSlashPayload(commands) {
 
 function payloadHash(body) {
   return crypto.createHash("sha256").update(JSON.stringify(body)).digest("hex");
-}
-
-function isDiscordUnavailable(err, guild) {
-  if (guild && guild.available === false) return true;
-  const status = Number(err?.status ?? err?.httpStatus ?? err?.response?.status);
-  if (status === 429 || (status >= 500 && status <= 599)) return true;
-  const code = err?.code;
-  if (
-    code === "ECONNABORTED" ||
-    code === "ETIMEDOUT" ||
-    code === "ECONNRESET" ||
-    code === "EAI_AGAIN" ||
-    code === "ENOTFOUND" ||
-    code === "UND_ERR_CONNECT_TIMEOUT" ||
-    code === "UND_ERR_HEADERS_TIMEOUT" ||
-    code === "UND_ERR_BODY_TIMEOUT"
-  ) {
-    return true;
-  }
-  const msg = String(err?.message || "").toLowerCase();
-  return msg.includes("timeout") || msg.includes("timed out") || msg.includes("rate limit");
 }
 
 async function registerSlashCommands(client, config, commands) {

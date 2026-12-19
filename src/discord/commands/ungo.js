@@ -3,12 +3,7 @@ const { runWikiPoll } = require("../../jobs/wiki-poll");
 const { logError } = require("../log");
 
 function mentionOpts() {
-  try {
-    return require("../safe-text").mentionOpts();
-  } catch (e) {
-    if (e.code !== "MODULE_NOT_FOUND" || !String(e.message).includes("safe-text")) throw e;
-    return { allowedMentions: { parse: [] } };
-  }
+  return require("../safe-text").mentionOpts();
 }
 
 function isTokenBurned(err) {

@@ -9,64 +9,8 @@ const DEATH_REGEX = /(Category:(?:\d{4})_deaths$|Category:(?:\d{4}) deaths$|Kate
 
 const BATCH_SIZE = 50;
 
-/**
- * M1 owns `src/db/time.js` (`localMidnightUtc`). This package only calls it.
- * If that module is not in the tree yet, the same contract is applied locally
- * so revision timestamps do not fall back to `${date}T00:00:00Z`.
- */
-function timeModuleMissing(err) {
-  if (!err || err.code !== "MODULE_NOT_FOUND") return false;
-  const first = String(err.message || "").split("\n")[0];
-  return /[/\\]db[/\\]time(?:\.js)?['"]?\s*$/.test(first);
-}
-
-function tzOffsetMs(date, timeZone) {
-  const fmt = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    hourCycle: "h23",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  });
-  const map = {};
-  for (const p of fmt.formatToParts(date)) {
-    if (p.type !== "literal") map[p.type] = p.value;
-  }
-  let hour = Number(map.hour);
-  if (hour === 24) hour = 0;
-  const asUtc = Date.UTC(
-    Number(map.year),
-    Number(map.month) - 1,
-    Number(map.day),
-    hour,
-    Number(map.minute),
-    Number(map.second)
-  );
-  return asUtc - date.getTime();
-}
-
-function localMidnightUtcFallback(yyyyMmDd, timeZone) {
-  const [y, m, d] = String(yyyyMmDd).split("-").map(Number);
-  const utcGuess = Date.UTC(y, m - 1, d, 0, 0, 0);
-  const offset1 = tzOffsetMs(new Date(utcGuess), timeZone);
-  let utc = utcGuess - offset1;
-  const offset2 = tzOffsetMs(new Date(utc), timeZone);
-  if (offset2 !== offset1) utc = utcGuess - offset2;
-  return new Date(utc).toISOString();
-}
-
 function timeApi() {
-  if (timeApi.mod) return timeApi.mod;
-  try {
-    timeApi.mod = require("../db/time");
-  } catch (err) {
-    if (!timeModuleMissing(err)) throw err;
-    timeApi.mod = { localMidnightUtc: localMidnightUtcFallback };
-  }
-  return timeApi.mod;
+  return require("../db/time");
 }
 
 function createClient(userAgent) {
