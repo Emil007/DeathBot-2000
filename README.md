@@ -28,11 +28,12 @@ Bedient wird er über **Slash-Befehle** im Server (`/help`) und per **Direktnach
    - `ändern 3 Neuer Name`
    - falsche Zuordnung: Wikipedia-Link als Antwort schicken
 3. `fertig` schließt die Liste ab. `unlock` öffnet sie wieder, solange die Saison nicht begonnen hat.
-4. Stirbt jemand von deiner Liste **vor** dem Saisonstart, schreibt dir der Bot, entfernt den Namen und du kannst Ersatz schicken. Bereits Verstorbene werden gar nicht erst angenommen.
+4. Stirbt jemand von deiner Liste **vor** dem Saisonstart, schreibt dir der Bot, entfernt den Namen und du kannst Ersatz schicken. Bereits Verstorbene (laut Wikidata) werden gar nicht erst angenommen.
+5. Ohne `fertig` zählt die Liste nicht. Der Bot erinnert 3 Tage vor dem Start und am Vorabend.
 
 Maximal 50 Namen pro Liste (`MAX_PICKS_PER_PLAYER`).
 
-**Punkte:** `max(1, 100 − Alter zum Saisonstart)`. Jung sterben lohnt sich.
+**Punkte:** `max(1, 100 − Alter zum Saisonstart)`. Jung sterben lohnt sich. Ohne bekanntes Alter (kein Geburtsdatum auf Wikipedia/Wikidata) gibt es 0 Punkte, bis der Admin es mit `/alter` nachträgt.
 
 | Befehl | Was er tut |
 |---|---|
@@ -51,9 +52,9 @@ Maximal 50 Namen pro Liste (`MAX_PICKS_PER_PLAYER`).
 Die neue Saison wird angekündigt, **während die alte noch läuft**.
 
 1. **`/announce-season announce_channel:#kanal`** — legt die nächste Saison an und postet den Aufruf. Die laufende Saison bleibt unberührt. Am 1.11. und 1.12. erinnert der Bot dich, falls du das vergessen hast.
-2. Spieler schicken ihre Tipps per DM. **`/tipps`** zeigt, wer fertig ist; **`/tipps erinnern:true`** schreibt allen Offenen eine DM. Am Vorabend des Starts erinnert der Bot zusätzlich jeden mit offenem Entwurf.
-3. **`/review`** — neue oder unsichere Zuordnungen bestätigen: richtige Person, anderer Kandidat, URL korrigieren, Alter setzen, „kein Wiki“.
-4. **Jahreswechsel (1.1., 00:00 in `TZ`)** läuft automatisch: Jahresbilanz posten, alte Saison archivieren (Punktestand bleibt als Snapshot), neue Saison aktivieren, neuen Kanal `deathpool-JAHR` anlegen und allen Spielern freigeben, dauerhaftes Backup schreiben. Von Hand geht das mit **`/new-year activate:true`**.
+2. Spieler schicken ihre Tipps per DM. **`/tipps`** zeigt, wer fertig ist und welche Tipps noch kein Alter haben; **`/tipps erinnern:true`** schreibt allen Offenen eine DM. 3 Tage vor dem Start und am Vorabend erinnert der Bot zusätzlich jeden mit offenem Entwurf.
+3. **`/review`** — neue oder unsichere Zuordnungen bestätigen: richtige Person, anderer Kandidat, URL korrigieren, Alter setzen, „kein Wiki“. Fehlt bei bestätigten Promis das Alter: **`/alter`**.
+4. **Jahreswechsel (1.1., 00:00 in `TZ`)** läuft automatisch: Jahresbilanz posten, alte Saison archivieren (Punktestand bleibt als Snapshot), neue Saison aktivieren, neuen Kanal `deathpool-JAHR` anlegen (gleiche Kategorie und Rechte wie der Vorjahreskanal, alle Spieler freigegeben), dauerhaftes Backup schreiben. Wer seine Liste nicht abgeschlossen hat, bekommt eine DM, du eine Übersicht. Von Hand geht das mit **`/new-year activate:true`**.
 
 Stirbt jemand am 31.12. und Wikipedia trägt das erst nach Mitternacht ein, bekommt die **alte** Saison die Punkte (im archivierten Punktestand, mit Hinweis „Nachtrag für Saison …“ auf der Karte).
 
@@ -73,7 +74,8 @@ Stirbt jemand am 31.12. und Wikipedia trägt das erst nach Mitternacht ein, beko
 | Falsche Person verknüpft (Namensvetter) | `/relink` — auf den richtigen Artikel umhängen, Picks und Punkte wandern mit |
 | Pick soll gar nicht zählen | `/invalidate` (mit `remove_picks:true` auch aus allen Listen) |
 | Jemand wird ständig falsch erkannt | `/exclude`, später `/include`; feiner mit `/blacklist` oder `/aka` |
-| Tod wird nicht erkannt | `/kill` |
+| Tipp hat kein Alter (0 Punkte) | `/alter name:… alter:…` |
+| Tod wird nicht erkannt | `/kill` (mit `datum:` für die richtige Saison, z.B. ein am 31.12. übersehener Tod) |
 | Falsche All-Deaths-Karte (z.B. Vandalismus) | `/karte-zurueck name:…` — Karte wird durchgestrichen |
 | Ankündigung testen | `/simulate url:…` (ohne Datenbank, ohne Pings) |
 | Saison pausieren | `/ungo confirm:true`, weiter mit `/go` |
