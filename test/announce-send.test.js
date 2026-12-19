@@ -607,13 +607,18 @@ test("/kill says live-announced only after the stamp, and skipped stays serious"
 
   const skipped = insertCeleb("Kill Skip", { age: 22 });
   const orig = db.applyDeath;
-  db.applyDeath = () => ({ skipped: true, reason: "exclude" });
+  let seenDiedAt = null;
+  db.applyDeath = (_id, o) => {
+    seenDiedAt = o.diedAt;
+    return { skipped: true, reason: "exclude_from_auto" };
+  };
   const skipMsg = replyBag();
   try {
-    await kill.run({ client: clientFor(textChannel([])), config }, ["Kill", "Skip"], skipMsg);
+    await kill.run({ client: clientFor(textChannel([])), config }, ["Kill", "Skip", "datum:2026-12-31"], skipMsg);
     assert.deepStrictEqual(skipMsg.replies, [
-      "Nicht angekündigt: der Celeb ist nicht bestätigt oder von der Automatik ausgenommen.",
+      "Kill Skip ist ausgeschlossen (/exclude). Erst `/include`, dann nochmal `/kill`.",
     ]);
+    assert.strictEqual(seenDiedAt, "2026-12-31", "datum reaches applyDeath");
     const row = db.getDb().prepare("SELECT is_alive FROM celebs WHERE id = ?").get(skipped.id);
     assert.strictEqual(row.is_alive, 1);
   } finally {
