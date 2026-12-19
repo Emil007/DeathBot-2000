@@ -1,166 +1,177 @@
-# DeathBot-2000
+# DeathBot-2000 („Gregg the Grim Reaper“)
 
-A Discord bot for a **celebrity death pool**: players submit a list of people; the bot watches Wikipedia; when someone on a list dies, it announces it, awards points, and keeps the scoreboard.
+Discord-Bot für einen **Celebrity-Deathpool**: Jeder Spieler gibt vor der Saison eine Liste von Prominenten ab. Der Bot beobachtet Wikipedia, und stirbt jemand von einer Liste, verkündet er das mit einem bösen Spruch, vergibt Punkte und führt die Rangliste.
 
-Talk to the bot with **slash commands** (`/help`). The prefix (`!` by default) still works as a fallback — useful for pasting multi-line lists.
-
-The bot supports **multiple seasons**: a running season stays live while the next one is announced and players sign up via DM; on the start day the old season is archived (points snapshot kept) and the new one goes live.
+Bedient wird er über **Slash-Befehle** im Server (`/help`) und per **Direktnachricht** (Tipps abgeben). Der Präfix (`!`, einstellbar) funktioniert überall als Alternative, z.B. `!liste` in der DM.
 
 ---
 
-## What you get in Discord
+## Kanäle
 
-| Channel | What happens there |
-|---------|-------------------|
-| **Announce channel** (`/announce-season`) | The sign-up call for the **next** season; being able to see it = eligible to play |
-| **Deathpool** | Someone on a player list died → sarcastic announce, **@winners**, points |
-| **All-deaths** (optional) | Every new Wikipedia death list entry → short **factual** bio card, no pings |
-| **DM with the bot** | **Pick submission** (the Tipp-Assistent), import, wiki/age review, long summaries, ops (`/status`) |
-
-Private DMs to the bot are where players hand in their picks — see *For players* below.
-
----
-
-## For players
-
-You don’t need to run the wiki poller. To join the **next** season:
-
-1. **Be able to see the announce channel** — that’s the eligibility check.
-2. Send the bot a **direct message** with your picks: names, one per line or `;`-separated. Max **50** per submission; paste more and the rest is truncated (and you’re told).
-3. The bot links each name to **Wikipedia** itself and shows you your list. If a name is ambiguous (two people), it offers a picker.
-4. Tweak until done: `entfernen <Nr>` (mehrere auf einmal: `entfernen 3 12 24` oder `entfernen 3,12,24`), `ändern 3 Neuer Name`, then `fertig` / `done` to freeze. `unlock` reopens a frozen list until the season starts.
-5. If one of your picks dies **before** the season starts, the bot DMs you a heads-up and **removes the entry from your draft** — send a replacement name. Names that are already dead are rejected on the spot when you try to add them.
-
-Player-facing commands:
-
-| Command | What it does |
-|---------|----------------|
-| `/scores` | Current standings |
-| `/liste` | Anyone’s pick list (`user` / name) |
-| `/celebs` | All celebs in the pool (alive / dead) |
-| `/players` | Who’s in the game |
-| `/help` | Command help |
-| `/gregg` *(admin, als Slash `/admin-post`)* | Post eine Nachricht als der Bot: an einen Kanal (`/admin-post channel:#kanal`) oder als DM an einen User (`/admin-post user:@wer`) — auch per ID (`channel_id`/`user_id`) und Prefix (`!admin-post` / `!gregg <id> <text>`) |
-| `/relink` *(admin)* | Korrigiert eine fälschlich zugeordnete Person: setzt den richtigen Wikipedia-Artikel/QID, hängt Picks + Punkte um („das ist nicht X, sondern Y") und macht einen falschen Todesfall rückgängig |
-
-When a pick dies, winners are pinged in the deathpool channel. Points = **`max(1, 100 − age at season start)`** (younger = more points). The bot double-checks dedup/link quality before posting (no double-cards for DE/EN duplicates, no swallowed deaths).
+| Kanal | Inhalt |
+|---|---|
+| **Anmeldekanal** (`/announce-season`) | Aufruf für die nächste Saison. Wer ihn sehen kann, darf mitspielen. |
+| **Deathpool** (`deathpool-JAHR`) | Treffer: jemand von einer Liste ist gestorben → Spruch, Punkte, Rangliste. Wird zum Jahreswechsel automatisch neu angelegt. |
+| **All-Deaths** (optional) | Jeder neue Eintrag auf den Wikipedia-Todeslisten als sachliche Kurzkarte, ohne Pings. Dazu ein Tagesbericht. |
+| **Log** (optional) | Eingaben, Änderungen, Fehler mit technischen Details. Keine Scan-Protokolle. |
+| **Admin** (optional) | Review-Warteschlange und lange Admin-Zusammenfassungen. Leer = per DM an den Admin. |
 
 ---
 
-## For admins — open the next season
+## Für Spieler
 
-Seasons are **announced** while the current one is still running:
+**Mitmachen:** Dem Bot eine **Direktnachricht** schicken, ein Name pro Zeile (oder mit `;` getrennt).
 
-1. **`/announce-season announce_channel:#Kanal`** — creates the announced season (e.g. 2027), saves the channel, posts the sign-up embed. **The running season is untouched.** Players can now DM their picks.
-2. Players submit via DM (see *For players*). The bot auto-links names; new/unconfirmed celebs land in the **review queue**.
-3. **Review each celeb** (`/review`, DM or admin channel): confirm the Wikipedia person, pick another candidate, fix the URL, set the season age, mark “no wiki”, or skip. Confirmation is season-aware — a 2026 pick is never thrown out by a 2027 confirm.
-4. **`/new-year activate:true`** (on/after the start date) — archives the running season (points snapshot kept), activates the announced season, does a silent reconcile. Old wipe (`/new-year wipe:true`) is only an emergency for an empty setup pool.
+1. Der Bot sucht zu jedem Namen den Wikipedia-Artikel und zeigt die Liste. Bei mehreren Treffern (zwei Personen gleichen Namens) gibt es eine Auswahl.
+2. Korrigieren:
+   - `entfernen 3` oder mehrere auf einmal: `entfernen 3 12 24`
+   - `ändern 3 Neuer Name`
+   - falsche Zuordnung: Wikipedia-Link als Antwort schicken
+3. `fertig` schließt die Liste ab. `unlock` öffnet sie wieder, solange die Saison nicht begonnen hat.
+4. Stirbt jemand von deiner Liste **vor** dem Saisonstart, schreibt dir der Bot, entfernt den Namen und du kannst Ersatz schicken. Bereits Verstorbene werden gar nicht erst angenommen.
 
-Need to re-post the sign-up embed? **`/announce-season repost:true`** (channel can be changed and is saved).
+Maximal 50 Namen pro Liste (`MAX_PICKS_PER_PLAYER`).
 
-**First start / missing deathpool channel (interactive setup):** if the bot starts and no deathpool channel is linked yet (no `CHANNEL_DEATHPOOL` env, nothing stored in the DB), it asks in the **announce channel** which channel should be the deathpool for the new season. After you pick one, the year rollover continues automatically. `/status` shows which channel is linked (`_(per Start-Setup, noch keiner verknüpft)_` until then).
+**Punkte:** `max(1, 100 − Alter zum Saisonstart)`. Jung sterben lohnt sich.
 
-**Automatic reminders (not actions):** on **Nov 1st** and **Dec 1st** (in the configured `TZ`, default `Europe/Vienna`), the bot pings the admin if the next season has not been opened yet — a nudge to run `/announce-season` before the new year. It never announces for you; opening + seeding + channel choice stays manual.
-
-**Automatic year rollover (Jan 1st):** at **00:00 config `TZ`** the bot posts a year-review of the just-finished season, archives it, activates the announced season, **creates a fresh `deathpool-{YEAR}` channel** (name uses the new year) and gives **every player** view/send access. The Discord server is resolved automatically from the configured/DB-stored deathpool channel (same server the announcement went to). If no guild is resolvable at all, the switch still runs and just reuses the configured deathpool channel. **At this moment the bot also writes a permanent `season-start` backup** (see *Backups* below) so the picks of the new season are safe no matter what.
+| Befehl | Was er tut |
+|---|---|
+| `/scores` | Rangliste |
+| `/liste` | Deine Liste oder die eines anderen (`user:`) |
+| `/celebs` | Alle Prominenten im Pool (lebt/tot, wie oft getippt) |
+| `/celeb` | Einen Promi nachschlagen |
+| `/players` | Alle Spieler und ihre Punkte |
+| `/picks` | Öffnet deine Tipp-Liste per DM |
+| `/help` | Hilfe, auch zu einzelnen Befehlen (`/help command:liste`) |
 
 ---
 
-## For admins — while the season runs
+## Für den Admin: Saisonablauf
 
-### Check that everything’s healthy
-- **`/status`** — last poll, counts, recent hits, errors, channel config, seasons | 
-- **`/check`** — run a wiki check now (setup = quiet reconcile; live = full poll)
-- **`/season`** — season start date / live flag
+Die neue Saison wird angekündigt, **während die alte noch läuft**.
 
-### Fix bad hits (no full restart)
-| Situation | Command |
-|-----------|---------|
-| False death / undo points | `/resurrect` or **`/invalidate`** (also turns off auto-match) |
-| Cheat / void the pick entirely | `/invalidate … remove_picks:true` |
-| Stop auto-matching someone | `/exclude` → later `/include` |
-| Manually mark dead | `/kill` |
-| Test announce only (no DB) | `/simulate url:…` (names + points, **no @pings**) |
-| Pause live + reseed quietly | `/ungo confirm:true` |
+1. **`/announce-season announce_channel:#kanal`** — legt die nächste Saison an und postet den Aufruf. Die laufende Saison bleibt unberührt. Am 1.11. und 1.12. erinnert der Bot dich, falls du das vergessen hast.
+2. Spieler schicken ihre Tipps per DM. **`/tipps`** zeigt, wer fertig ist; **`/tipps erinnern:true`** schreibt allen Offenen eine DM. Am Vorabend des Starts erinnert der Bot zusätzlich jeden mit offenem Entwurf.
+3. **`/review`** — neue oder unsichere Zuordnungen bestätigen: richtige Person, anderer Kandidat, URL korrigieren, Alter setzen, „kein Wiki“.
+4. **Jahreswechsel (1.1., 00:00 in `TZ`)** läuft automatisch: Jahresbilanz posten, alte Saison archivieren (Punktestand bleibt als Snapshot), neue Saison aktivieren, neuen Kanal `deathpool-JAHR` anlegen und allen Spielern freigeben, dauerhaftes Backup schreiben. Von Hand geht das mit **`/new-year activate:true`**.
 
-### Lists, wiki, points
-- Celeb tools: `/celeb`, `/age`, `/wiki`, `/aka`, `/alias`, `/import` (sheet/name import), `/blacklist` …
-- Points: `/add-points`, `/set-points`, `/bonus`
-- Season control: `/go` (go live), `/ungo` (pause), `/kill`, `/resurrect`
+Stirbt jemand am 31.12. und Wikipedia trägt das erst nach Mitternacht ein, bekommt die **alte** Saison die Punkte (im archivierten Punktestand, mit Hinweis „Nachtrag für Saison …“ auf der Karte).
+
+**Erster Start:** Ist noch kein Deathpool-Kanal verknüpft, fragt der Bot den Admin per Buttons, welcher Kanal es sein soll.
+
+---
+
+## Für den Admin: während der Saison
+
+**Läuft alles?** `/status` (letzter Poll, Zähler, Fehler, Kanäle, Saisons) · `/check` (Wikipedia sofort prüfen) · `/season`
+
+**Etwas ist schiefgelaufen:**
+
+| Situation | Befehl |
+|---|---|
+| Wikipedia hat jemanden fälschlich für tot erklärt | `/resurrect` — Punkte zurück, Widerruf im Deathpool |
+| Falsche Person verknüpft (Namensvetter) | `/relink` — auf den richtigen Artikel umhängen, Picks und Punkte wandern mit |
+| Pick soll gar nicht zählen | `/invalidate` (mit `remove_picks:true` auch aus allen Listen) |
+| Jemand wird ständig falsch erkannt | `/exclude`, später `/include`; feiner mit `/blacklist` oder `/aka` |
+| Tod wird nicht erkannt | `/kill` |
+| Falsche All-Deaths-Karte (z.B. Vandalismus) | `/karte-zurueck name:…` — Karte wird durchgestrichen |
+| Ankündigung testen | `/simulate url:…` (ohne Datenbank, ohne Pings) |
+| Saison pausieren | `/ungo confirm:true`, weiter mit `/go` |
+
+**Punkte von Hand:** `/add-points`, `/set-points`, `/bonus` · **Als Bot posten:** `/admin-post` (Alias `/gregg`)
+
+Nur `ADMIN_ID` (und in der Guild optional `ADMIN_ROLE_ID`) darf Admin-Befehle ausführen. Discord zeigt sie trotzdem allen im Menü an, das lässt sich pro User nicht ausblenden.
+
+---
+
+## Wie der Bot Tode erkennt
+
+1. **Todeskategorie:** Der Wikipedia-Artikel jedes bestätigten Promis bekommt `Category:JJJJ deaths` bzw. `Kategorie:Gestorben JJJJ`.
+2. **Todeslisten:** „Deaths in …“ (EN) und „Nekrolog …“ (DE) werden alle 30 Minuten gelesen, nachts komplett.
+3. **Vor-Saison-Filter:** Tode vor dem Saisonstart zählen nicht für die neue Saison.
+4. **Rücknahme-Fenster:** Verschwindet das Signal innerhalb von `DEATH_CONFIRM_DAYS` (7) Tagen wieder, wird der Treffer zurückgenommen.
+
+**All-Deaths-Karten:**
+- **Duplikate:** Jede Person bekommt genau eine Karte. Erkannt wird das über die Wikidata-ID und über Name + Alter der letzten 30 Tage. Das fängt auch den häufigen Fall ab, dass erst ein Bandmitglied ohne eigenen Artikel gemeldet wird und Stunden später sein frisch angelegter Artikel oder eine Weiterleitung auf die Band.
+- **Vandalismus-Schutz:** Ein neuer Eintrag wird erst gepostet, wenn er beim nächsten Poll noch auf der Liste steht (`ALL_DEATHS_DELAY_MINUTES`).
+- **Rücknahme:** Verschwindet ein geposteter Eintrag innerhalb von `ALL_DEATHS_RETRACT_DAYS` Tagen wieder von den Listen, wird die Karte nachts durchgestrichen.
 
 ---
 
 ## Backups
 
-Two independent layers keep your data safe:
+- **Jede Nacht (04:00, `TZ`):** ZIP mit Datenbank und `manifest.json` unter `data/backups/`, die letzten 14 bleiben.
+- **Saisonstart:** Zusätzliches ZIP unter `data/backups/season-start/`, wird nie gelöscht.
+- **Vor jedem Restore und Saisonwechsel** ein Sicherheits-Backup.
 
-- **Nightly (02:00, config `TZ`):** a ZIP under `data/backups/` containing `deathbot.sqlite` (WAL checkpointed) plus a `manifest.json` (season, stats, reason). **Keeps the last 14**, older ones are pruned.
-- **Season-start (permanent):** whenever a new season is activated via the year rollover (Jan 1st cron or `/new-year`), the bot writes an additional ZIP into `data/backups/season-start/`. This one is **never pruned** — it stays for the whole year (and beyond) as the fallback that holds at least the tipps/picks of the new season, even if everything else fails.
-
-Restore: `/restore` lets you pick a backup (from `data/restore/`).
-
----
-
-## How the bot decides someone died
-
-1. **Primary:** each confirmed celeb’s Wikipedia page gets `Category:YYYY deaths` / `Kategorie:Gestorben YYYY`
-2. **Pre-season filter:** death category year before the season (or already on the page before start) → ignored + auto-excluded; announced-season picks are additionally scanned pre-start so a December death is caught and the player warned
-3. **Backup:** Wikipedia “deaths in …” list matching (confirmed wiki celebs match by article, not fuzzy name mentions). DE entries are resolved to their EN article via the MediaWiki API before posting.
-4. **Dedup:** same QID / EN↔DE bridge / non-person cards posted against a person are merged — one post per dead human, no double cards.
-5. **Retract window:** for a few days (`DEATH_CONFIRM_DAYS`) a hit can be undone if the signal disappears; then it locks
-
-Deathpool messages use the roast phrase bank. **All-deaths** stays informative (age, lifespan, known-for, short summary).
+**Wiederherstellen:** ZIP nach `data/restore/` legen, dann `/restore list` und `/restore confirm file:NAME.zip`.
 
 ---
 
-## Run it (Docker)
+## Installation (Docker)
 
-1. Discord app with **Message Content Intent**  
-2. Invite with scopes **`bot`** + **`applications.commands`**  
-3. Copy `docker-compose.yml`, fill `environment:` (no `.env` file), mount `./data`  
-4. Set at least: `TOKEN`, `ADMIN_ID`. Recommended: **`DISCORD_GUILD_ID`** (instant slash updates). `CHANNEL_DEATHPOOL` is now **optional** — if empty, the one-time interactive channel setup picks it (see above).
+1. Discord-App anlegen, **Message Content Intent** aktivieren.
+2. Bot mit den Scopes `bot` + `applications.commands` in den Server einladen.
+3. `docker-compose.yml` aus dem Repo kopieren und die Werte unter `environment:` ausfüllen (mindestens `TOKEN`, `ADMIN_ID`, `DISCORD_GUILD_ID`).
+4. Starten:
 
 ```bash
 docker compose pull
 docker compose up -d
 ```
 
-Image: `ghcr.io/emil007/deathbot-2000:latest`
+Image: `ghcr.io/emil007/deathbot-2000:latest` (wird bei jedem Push auf `main` gebaut, nur wenn die Tests grün sind). Der Container hat einen Healthcheck: Er wird `unhealthy`, wenn der Wiki-Poll länger als drei Intervalle hängt.
 
-Non-admins may **see** admin slash commands in Discord’s picker (Discord limitation) but get denied at runtime. Only `ADMIN_ID` is enforced.
+### Umgebungsvariablen
 
-### Environment variables
-
-| Variable | Meaning / values |
-|----------|------------------|
-| `TOKEN` | Discord bot token (**required**) |
-| `ADMIN_ID` | Discord user ID with admin rights (**required**) |
-| `PREFIX` | Legacy text-command prefix (`!` by default) |
-| `DATA_DIR` | Data folder inside the container (`/app/data`) |
-| `DISCORD_GUILD_ID` | Guild for instant slash-command updates (recommended) |
-| `CHANNEL_DEATHPOOL` | Deathpool channel ID — **optional now**; empty → interactive start setup |
-| `CHANNEL_ALL_DEATHS` | Optional factual feed |
-| `CHANNEL_ADMIN` | Optional ops channel; empty = DM-first |
-| `CHANNEL_LOG` | Optional log channel for inputs/changes/errors (no scan-run logs) |
-| `ADMIN_ROLE_ID` | Optional role id with admin rights |
-| `ALERT_EMOJI` / `ALERT_EMOJI_REPEAT` | Death-announce branding (default `⚰️`, repeat `3`) |
-| `TZ` | Time zone for cron (“killed today” boundary, rollover, reminders). Default `Europe/Vienna` |
-| `WIKI_POLLER_MINUTES` | How often to poll recent deaths (`30`) |
-| `NIGHTLY_FULL_SCRAPE_HOUR` | Full-year scrape (`3`) |
-| `DAILY_SUMMARY_HOUR` | Daily digest (`9`) |
-| `DEATH_CONFIRM_DAYS` | Days before a hit is locked (`7`) |
-| `MAX_PICKS_PER_PLAYER` | Max names per player list (whole draft, across DMs) (`50`) |
-| `WIKI_DAILY_QUOTA` | Wikipedia lookups per player per day (`50`; `0` = unlimited) |
-| `USER_AGENT` | Wikipedia User-Agent (own repo + contact recommended) |
-| `CUSTOM_PHRASES` | `no` / `mix` / `only` (+ `data/custom_phrases.txt`) |
-| `PHRASES_BANK` | Built-in roast bank: **`new`** (default, ~241 gemeine Sätze) / `old` (legacy 542) / `custom` |
-
-Bot presence: **Already N People killed today!** after the first all-deaths post; at **0** → `lurking.... bloody cats!`. Resets at local midnight (`TZ`).
-
-Nightly DB zip backup at **02:00** (`TZ`) under `data/backups/` — keeps the **last 14** files (see *Backups* for the permanent season-start copy).
+| Variable | Bedeutung | Standard |
+|---|---|---|
+| `TOKEN` | Discord-Bot-Token | **Pflicht** |
+| `ADMIN_ID` | Discord-User-ID des Admins | **Pflicht** |
+| `DISCORD_GUILD_ID` | Server-ID (der Bot arbeitet nur in diesem Server) | **Pflicht** |
+| `PREFIX` | Präfix für Textbefehle | `!` |
+| `TZ` | Zeitzone für Jahreswechsel, Crons, „heute“ | `Europe/Vienna` |
+| `CHANNEL_DEATHPOOL` | Deathpool-Kanal beim allerersten Start (danach in der DB gespeichert) | leer = Abfrage per Buttons |
+| `CHANNEL_ALL_DEATHS` | All-Deaths-Kanal | leer = aus |
+| `CHANNEL_ADMIN` | Admin-Kanal | leer = DM |
+| `CHANNEL_LOG` | Log-Kanal | leer = aus |
+| `ADMIN_ROLE_ID` | Rolle mit Admin-Rechten (nur im Server) | leer |
+| `WIKI_POLLER_MINUTES` | Poll-Intervall | `30` |
+| `NIGHTLY_FULL_SCRAPE_HOUR` | Stunde des nächtlichen Komplett-Scans | `3` |
+| `DAILY_SUMMARY_HOUR` | Stunde des Tagesberichts | `9` |
+| `DEATH_CONFIRM_DAYS` | Rücknahme-Fenster für Deathpool-Treffer | `7` |
+| `ALL_DEATHS_DELAY_MINUTES` | Wartezeit vor dem Posten einer All-Deaths-Karte (0 = sofort) | `20` |
+| `ALL_DEATHS_RETRACT_DAYS` | Zeitraum, in dem verschwundene Karten durchgestrichen werden (0 = aus) | `7` |
+| `MAX_PICKS_PER_PLAYER` | Maximale Namen pro Liste | `50` |
+| `MIN_PICKS_PER_PLAYER` | Unter dieser Zahl fragt der Bot beim `fertig` nach | `3` |
+| `WIKI_DAILY_QUOTA` | Wikipedia-Abfragen pro Spieler und Tag (0 = unbegrenzt) | `50` |
+| `USER_AGENT` | User-Agent für Wikipedia (mit Kontakt) | Repo-URL |
+| `ALERT_EMOJI` / `ALERT_EMOJI_REPEAT` | Emoji-Banner der Treffer-Meldung | `⚰️` / `3` |
+| `PHRASES_BANK` | Eingebaute Sprüche: `new`, `old` oder `custom` | `new` |
+| `CUSTOM_PHRASES` | Eigene Sprüche aus `data/custom_phrases.txt`: `no`, `mix`, `only` | `no` |
+| `DATA_DIR` | Datenordner im Container | `/app/data` |
 
 ---
 
-## Quick mental model
+## Entwicklung
 
-**Admin** announces the next season (`/announce-season`) → **players** hand in picks via DM → the bot auto-links names and reviews the unsure ones → **Admin** confirms (`/review`) → on the start day **`/new-year activate:true`** archives the old / activates the new season and writes the permanent season-start backup → bot watches Wikipedia → deathpool scores the pool, all-deaths (optional) shows the wider list → use **`/status`** / **`/invalidate`** when something looks wrong.
+```bash
+npm ci
+npm test        # alle Tests, garantiert ohne Netzwerk
+npm run lint    # ESLint
+npm run verify  # alle Module laden, Slash-Befehle bauen
+```
+
+Aufbau:
+
+| Ordner | Inhalt |
+|---|---|
+| `src/index.js` | Start, Discord-Events, Rechteprüfung, Herunterfahren |
+| `src/db/` | SQLite-Schema, Migrationen, alle Datenbankzugriffe |
+| `src/wiki/` | Wikipedia lesen: Todeslisten, Kategorien, Personen-IDs, Duplikat-Regeln |
+| `src/jobs/` | Wiki-Poll, Jahreswechsel, Kanal-Setup, Tagesbericht, gemeinsame Job-Warteschlange |
+| `src/discord/` | Ankündigungen, Tipp-Assistent, Review, Befehle (`commands/`) |
+| `src/backup/` | Backups und Restore |
+| `scripts/` | Wartung: Sprüche erzeugen, Datenbank aufräumen, Selbsttests |
+
+Polls, Jahreswechsel, Restore und das Nacht-Backup laufen über eine gemeinsame Warteschlange (`src/jobs/exclusive.js`) und nie gleichzeitig.
