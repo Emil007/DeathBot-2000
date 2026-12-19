@@ -440,7 +440,10 @@ async function finalizeYearSwitch(client, config, archivedId, newYear, opts = {}
   let newChannel = null;
   let newChannelFailed = false;
   try {
-    const created = await createNextSeasonChannel(client, config, newYear, { reuse: true });
+    const created = await createNextSeasonChannel(client, config, newYear, {
+      reuse: true,
+      templateChannelId: oldChannelId,
+    });
     if (created?.id) {
       newChannel = created;
       db.setSeasonDeathpoolChannel(db.getActiveSeason().id, newChannel.id);
@@ -513,12 +516,12 @@ function findExactTextChannel(all, name) {
  * Erstellt den Textkanal `deathpool-{year}` oder verwendet ihn wieder.
  * Guild nur über config.discordGuildId. Fetch-Fehler und unavailable: kein Create.
  */
-async function createNextSeasonChannel(client, config, year, { reuse = true } = {}) {
+async function createNextSeasonChannel(client, config, year, { reuse = true, templateChannelId = null } = {}) {
   const name = `deathpool-${year}`;
-  return withChannelNameLock(name, () => createNextSeasonChannelLocked(client, config, year, name, reuse));
+  return withChannelNameLock(name, () => createNextSeasonChannelLocked(client, config, year, name, reuse, templateChannelId));
 }
 
-async function createNextSeasonChannelLocked(client, config, year, name, reuse) {
+async function createNextSeasonChannelLocked(client, config, year, name, reuse, templateChannelId = null) {
   if (!config?.discordGuildId) {
     const err = new Error("Keine Guild (DISCORD_GUILD_ID fehlt) — Kanal-Erstellung übersprungen");
     await logError(client, config, err, {
@@ -579,12 +582,24 @@ async function createNextSeasonChannelLocked(client, config, year, name, reuse) 
   }
 
   const overwrites = currentPlayerOverwrites();
+  // Vorlage = Kanal der Vorsaison: gleiche Kategorie und dieselben Rechte für
+  // Rollen/@everyone (privat bleibt privat), plus alle Spieler.
+  const template = templateChannelId
+    ? await guild.channels.fetch(String(templateChannelId)).catch(() => null)
+    : null;
+  const playerIds = new Set(overwrites.map((o) => String(o.id)));
+  const inherited = template
+    ? listOverwrites(template)
+        .filter((o) => o && !playerIds.has(String(o.id)))
+        .map(keepOverwrite)
+    : [];
   let channel;
   try {
     channel = await guild.channels.create({
       name,
       type: ChannelType.GuildText,
-      permissionOverwrites: overwrites,
+      ...(template?.parentId ? { parent: template.parentId } : {}),
+      permissionOverwrites: [...inherited, ...overwrites],
       topic: `Deathpool ${year} — Greggs Liste. Wer diesen Kanal sieht, ist dabei. Wer ihn nicht sieht, ist raus.`,
     });
   } catch (e) {
