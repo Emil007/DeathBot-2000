@@ -223,18 +223,11 @@ async function postReview(client, config, season, liveYear, preferredChannelId =
 }
 
 /**
- * Eine Promise-Kette um jeden runYearRollover (Cron, Start-Nachhol, /new-year
- * sobald er hier durchläuft). Der zweite Aufruf wartet, bis der erste fertig ist.
+ * Jeder Jahreswechsel (Cron, Nachholen beim Start, /new-year) läuft über die
+ * gemeinsame Warteschlange: nie parallel zu einem Wiki-Poll oder Restore.
  */
-let rolloverChain = Promise.resolve();
-
 function runYearRollover(client, config, opts = {}) {
-  const job = rolloverChain.then(() => runYearRolloverBody(client, config, opts || {}));
-  rolloverChain = job.then(
-    () => undefined,
-    () => undefined
-  );
-  return job;
+  return require("./exclusive").exclusive(() => runYearRolloverBody(client, config, opts || {}));
 }
 
 async function runYearRolloverBody(client, config, { force = false, now = null } = {}) {

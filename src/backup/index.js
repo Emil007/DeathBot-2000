@@ -261,7 +261,7 @@ function startAutoBackup(config, client) {
   // 04:00 gibt es am EU-Frühjahrs- und Herbstumstellungstag genau einmal.
   cron.schedule(
     BACKUP_CRON,
-    () => {
+    () => require("../jobs/exclusive").exclusive(async () => {
       try {
         const pkg = createPackage(config, { reason: "nightly" });
         const prune = pruneBackups(config, { keep: 14 });
@@ -285,7 +285,7 @@ function startAutoBackup(config, client) {
           logError(client, config, e, { where: "nightly backup" }).catch(() => {});
         }
       }
-    },
+    }),
     { timezone: config.tz }
   );
   console.log(`[backup] nightly scheduled at 04:00 (tz=${config.tz}, keep last 14)`);

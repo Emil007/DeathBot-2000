@@ -1,4 +1,5 @@
 const { listRestoreCandidates, restorePackage } = require("../../backup");
+const { exclusive } = require("../../jobs/exclusive");
 const { usageReply } = require("../usage");
 
 const cmd = {
@@ -80,7 +81,7 @@ const cmd = {
         return;
       }
       try {
-        const result = restorePackage(ctx.config, file);
+        const result = await exclusive(() => restorePackage(ctx.config, file));
         await msg.reply(
           `✅ Wiederhergestellt aus \`${result.restored}\`\nSicherheits-Backup vorher: \`${result.safety}\``
         );

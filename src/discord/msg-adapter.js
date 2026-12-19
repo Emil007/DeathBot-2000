@@ -11,7 +11,10 @@ function fromInteraction(interaction) {
   const api = {
     author: interaction.user,
     guild: interaction.guild,
+    guildId: interaction.guildId ?? null,
     channel: interaction.channel,
+    channelId: interaction.channelId ?? null,
+    member: interaction.member ?? null,
     content: "",
     _interaction: interaction,
     attachments: {

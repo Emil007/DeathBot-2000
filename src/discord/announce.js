@@ -276,16 +276,15 @@ function callDbFn(name, ...args) {
   return true;
 }
 
-async function deliverDeathpoolCard(client, config, { celeb, entry, wikiAge, awards, score, age, diedAt }) {
+async function deliverDeathpoolCard(
+  client,
+  config,
+  { celeb, entry, wikiAge, awards, score, age, diedAt, scoredSeason = null }
+) {
   const channelId = db.resolveDeathpoolChannel(config);
   const channel = await requireTextChannel(client, channelId, config, "deathpool");
-  const season = (() => {
-    try {
-      return db.getActiveSeason();
-    } catch {
-      return null;
-    }
-  })();
+  const season = scoredSeason || db.getActiveSeason();
+  const lateYear = scoredSeason && !scoredSeason.active ? scoredSeason.year : null;
   const safeName = sanitizeDisplayName(celeb.name);
   const awardList = Array.isArray(awards) ? awards : [];
   const winnerNames = awardList
@@ -293,7 +292,8 @@ async function deliverDeathpoolCard(client, config, { celeb, entry, wikiAge, awa
     .filter(Boolean);
   const scoreLines = awardList.map((a) => {
     const who = sanitizeDisplayName(a.player?.display_name);
-    return `**${who}** +${a.points} (Gesamt **${a.total}**)`;
+    const seasonNote = a.seasonYear ? `Saison ${a.seasonYear}, ` : "";
+    return `**${who}** +${a.points} (${seasonNote}Gesamt **${a.total}**)`;
   });
   const roast = pickPhrase(config, db, {
     name: safeName,
@@ -313,7 +313,14 @@ async function deliverDeathpoolCard(client, config, { celeb, entry, wikiAge, awa
     .addFields(
       {
         name: "Details",
-        value: [ageLine, wikiAgeLine, link].filter(Boolean).join("\n"),
+        value: [
+          lateYear ? `Nachtrag für Saison ${lateYear} (Tod vor dem Jahreswechsel)` : null,
+          ageLine,
+          wikiAgeLine,
+          link,
+        ]
+          .filter(Boolean)
+          .join("\n"),
       },
       {
         name: "Deathpool",
@@ -385,6 +392,7 @@ async function processDeathpoolHit(
     score: result.score,
     age: result.age,
     diedAt: result.celeb?.died_at || diedAt,
+    scoredSeason: result.lateForArchivedSeason ? result.season : null,
   });
   const announced = callDbFn("markDeathAnnounced", celeb.id);
   return { ...result, announced };

@@ -1511,6 +1511,91 @@ function getWinnersForCeleb(celebId, seasonId) {
 }
 
 /**
+ * Archivierte Saison, in deren Zeitraum ein Todesdatum fällt (start_date <=
+ * Datum < start_date der nächsten Saison). null, wenn keine passt.
+ */
+function archivedSeasonForDate(dateIso) {
+  if (!parseCalendarDate(String(dateIso || ""))) return null;
+  const row = db
+    .prepare(
+      `SELECT * FROM seasons
+       WHERE phase = 'archived' AND start_date <= ?
+       ORDER BY start_date DESC, id DESC LIMIT 1`
+    )
+    .get(String(dateIso));
+  if (!row) return null;
+  const next = db
+    .prepare(
+      `SELECT start_date FROM seasons
+       WHERE start_date > ? AND id != ?
+       ORDER BY start_date ASC LIMIT 1`
+    )
+    .get(row.start_date, row.id);
+  if (next && String(dateIso) >= String(next.start_date)) return null;
+  return row;
+}
+
+/** Punkte im Snapshot einer archivierten Saison verschieben (Nachbuchung/Rücknahme). */
+function adjustSnapshot(seasonId, playerId, delta) {
+  const info = db
+    .prepare(
+      `UPDATE season_point_snapshots
+       SET base_points = base_points + ?, total = total + ?
+       WHERE season_id = ? AND player_id = ?`
+    )
+    .run(delta, delta, seasonId, playerId);
+  if (info.changes === 0) {
+    db.prepare(
+      `INSERT INTO season_point_snapshots (season_id, player_id, base_points, bonus_points, total)
+       VALUES (?, ?, ?, 0, ?)`
+    ).run(seasonId, playerId, delta, delta);
+  }
+}
+
+function snapshotTotal(seasonId, playerId) {
+  const row = db
+    .prepare(`SELECT total FROM season_point_snapshots WHERE season_id = ? AND player_id = ?`)
+    .get(seasonId, playerId);
+  return row ? row.total : 0;
+}
+
+/**
+ * Award zurückbuchen: aktive Saison über players.base_points, archivierte
+ * Saison über ihren Snapshot.
+ */
+/**
+ * Awards, die eine Rücknahme betrifft: aktive Saison plus Nachbuchungen für
+ * die letzte archivierte Saison (Jahreswechsel-Fall). Ältere Saisons bleiben.
+ */
+function retractableAwards(celebId, activeSeasonId) {
+  const prev = db
+    .prepare(`SELECT id FROM seasons WHERE phase = 'archived' ORDER BY start_date DESC, id DESC LIMIT 1`)
+    .get();
+  const ids = [activeSeasonId, prev?.id].filter((v) => v != null);
+  return db
+    .prepare(
+      `SELECT * FROM death_awards WHERE celeb_id = ? AND season_id IN (${ids.map(() => "?").join(",")})`
+    )
+    .all(celebId, ...ids);
+}
+
+function deleteAwards(awards) {
+  const del = db.prepare("DELETE FROM death_awards WHERE id = ?");
+  for (const a of awards) del.run(a.id);
+}
+
+function reverseAward(award, activeSeasonId) {
+  if (award.season_id == null || Number(award.season_id) === Number(activeSeasonId)) {
+    db.prepare("UPDATE players SET base_points = base_points - ? WHERE id = ?").run(
+      award.points,
+      award.player_id
+    );
+  } else {
+    adjustSnapshot(award.season_id, award.player_id, -award.points);
+  }
+}
+
+/**
  * Mark dead + award points using age_at_pick (100-age).
  * @param {{ confirmed: boolean, source: string, diedAt?: string, wikiUrl?: string }} opts
  */
@@ -1597,6 +1682,42 @@ function applyDeath(celebId, opts = {}) {
     const awards = [];
     let firstScore = 0;
     let effAge = celeb.age_at_pick;
+
+    // Tod vor dem Start der aktiven Saison, aber innerhalb einer archivierten
+    // Saison (typisch: Tod am 31.12., Wikipedia trägt ihn erst nach dem
+    // Jahreswechsel ein). Die Punkte gehören der archivierten Saison: Award
+    // dort buchen und den Punkte-Snapshot dieser Saison nachziehen.
+    const archivedSeason = preStart ? archivedSeasonForDate(diedAt) : null;
+    if (archivedSeason) {
+      const lateWinners = getWinnersForCeleb(cid, archivedSeason.id);
+      for (const w of lateWinners) {
+        const pick = db
+          .prepare("SELECT age_at_pick FROM picks WHERE celeb_id = ? AND player_id = ? AND season_id = ?")
+          .get(cid, w.id, archivedSeason.id);
+        const age = pick?.age_at_pick ?? celeb.age_at_pick;
+        const points = scoreForAge(age);
+        const existing = db
+          .prepare(`SELECT id FROM death_awards WHERE celeb_id = ? AND player_id = ? AND season_id = ?`)
+          .get(cid, w.id, archivedSeason.id);
+        if (!existing && points > 0) {
+          db.prepare(
+            `INSERT INTO death_awards (celeb_id, player_id, points, season_id) VALUES (?, ?, ?, ?)`
+          ).run(cid, w.id, points, archivedSeason.id);
+          adjustSnapshot(archivedSeason.id, w.id, points);
+        }
+        if (awards.length === 0) {
+          firstScore = points;
+          effAge = age;
+        }
+        awards.push({
+          player: w,
+          points,
+          total: snapshotTotal(archivedSeason.id, w.id),
+          seasonYear: archivedSeason.year,
+        });
+      }
+    }
+
     for (const w of winners) {
       // Alter: Pick-Alter (2027-Ziel) zuerst, sonst Celeb-Alter (2026/legacy)
       const pick = db
@@ -1637,6 +1758,8 @@ function applyDeath(celebId, opts = {}) {
       awards,
       score: firstScore,
       age: effAge,
+      season: archivedSeason || season,
+      lateForArchivedSeason: Boolean(archivedSeason),
     };
   })(celebId, opts);
 }
@@ -1652,19 +1775,9 @@ function revokeMergedDeath(celebId) {
     const celeb = db.prepare("SELECT * FROM celebs WHERE id = ?").get(celebId);
     if (!celeb) return null;
     const season = getActiveSeason();
-    const awards = db
-      .prepare("SELECT * FROM death_awards WHERE celeb_id = ? AND season_id = ?")
-      .all(celebId, season.id);
-    for (const a of awards) {
-      db.prepare("UPDATE players SET base_points = base_points - ? WHERE id = ?").run(
-        a.points,
-        a.player_id
-      );
-    }
-    db.prepare("DELETE FROM death_awards WHERE celeb_id = ? AND season_id = ?").run(
-      celebId,
-      season.id
-    );
+    const awards = retractableAwards(celebId, season.id);
+    for (const a of awards) reverseAward(a, season.id);
+    deleteAwards(awards);
     db.prepare("UPDATE celebs SET retract_pending = 1 WHERE id = ?").run(celebId);
     return {
       celeb: db.prepare("SELECT * FROM celebs WHERE id = ?").get(celebId),
@@ -1678,25 +1791,13 @@ function retractDeath(celebId) {
     const celeb = db.prepare("SELECT * FROM celebs WHERE id = ?").get(celebId);
     if (!celeb || celeb.is_alive) return null;
 
-    // Nur die AKTIVE Saison anfassen: Die 2026er-Punkte liegen nach dem Wechsel im
-    // Snapshot, ein aktiver Fehltreffer darf nur die Laufzeit-Gutschrift zurückholen.
-    // Punkte, Award-Delete und is_alive committen zusammen. Ein Abbruch (auch als
-    // Savepoint unter invalidateCeleb) lässt die Gutschrift stehen.
+    // Awards der aktiven Saison und Nachbuchungen in die direkt vorangegangene
+    // (archivierte) Saison werden zurückgeholt. Punkte, Award-Delete und
+    // is_alive committen zusammen.
     const season = getActiveSeason();
-    const awards = db
-      .prepare("SELECT * FROM death_awards WHERE celeb_id = ? AND season_id = ?")
-      .all(celebId, season.id);
-
-    for (const a of awards) {
-      db.prepare("UPDATE players SET base_points = base_points - ? WHERE id = ?").run(
-        a.points,
-        a.player_id
-      );
-    }
-    db.prepare("DELETE FROM death_awards WHERE celeb_id = ? AND season_id = ?").run(
-      celebId,
-      season.id
-    );
+    const awards = retractableAwards(celebId, season.id);
+    for (const a of awards) reverseAward(a, season.id);
+    deleteAwards(awards);
     if (celeb.wiki_confirmed) {
       db.prepare(
         `UPDATE celebs SET

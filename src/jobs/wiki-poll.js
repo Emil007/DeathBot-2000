@@ -22,22 +22,14 @@ async function yieldEvery(index) {
 const CHANNEL_ERROR_CODES = new Set([10003, 50001, 50013]);
 const SEEN_BLOCK = 400;
 
-/**
- * Global poll serialization: runWikiPoll is called both from the scheduled
- * poller tick and directly from admin commands (/check, /go, /ungo). Without a
- * shared lock, a command-triggered poll could overlap the running poller and
- * double-post announcements. enqueuePoll chains every poll behind the previous
- * one so two polls never run concurrently.
- */
-let pollQueue = Promise.resolve();
+const { exclusive } = require("./exclusive");
 
+/**
+ * Polls laufen über die gemeinsame Warteschlange (siehe exclusive.js): der
+ * geplante Poll, /check, /go, /ungo, Jahreswechsel und Restore überlappen nie.
+ */
 function enqueuePoll(task) {
-  const run = pollQueue.then(task);
-  pollQueue = run.then(
-    () => {},
-    () => {}
-  );
-  return run;
+  return exclusive(task);
 }
 
 function errorCode(err) {
