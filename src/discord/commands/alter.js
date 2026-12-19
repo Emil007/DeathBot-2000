@@ -13,8 +13,8 @@ const cmd = {
   admin: true,
   group: "points",
   description: "Alter eines Promis nachtragen (ohne Alter gibt ein Treffer 0 Punkte)",
-  usage: "/alter name:<Promi> alter:<Jahre>\n{prefix}alter <Jahre> <Promi>",
-  examples: ["/alter name:Emma Vulin alter:31", "{prefix}alter 31 Emma Vulin"],
+  usage: "/alter name:<Promi> alter:<Jahre>\n{prefix}alter <Promi> <Jahre>",
+  examples: ["/alter name:Emma Vulin alter:31", "{prefix}alter Emma Vulin 31"],
   details:
     "Das Alter gilt zum Start der neuesten Saison (angekündigt, sonst laufend); für die laufende Saison rechnet der Bot entsprechend ein Jahr weniger. Gesetzt wird es für alle Tipps auf diesen Promi in beiden Saisons. Tipps, die schon Punkte bekommen haben, bleiben unverändert. Welche Tipps kein Alter haben, zeigt /tipps.",
   options: [
@@ -25,8 +25,7 @@ const cmd = {
     return [String(interaction.options.getInteger("alter")), interaction.options.getString("name") || ""];
   },
   async run(ctx, args, msg) {
-    const age = parseInt(args[0], 10);
-    const name = args.slice(1).join(" ").trim();
+    const { age, name } = parseAlterArgs(args);
     if (!Number.isFinite(age) || age < 1 || age > 130 || !name) {
       await msg.reply(usageReply(cmd, ctx.config));
       return;
@@ -51,6 +50,32 @@ const cmd = {
     });
   },
 };
+
+/**
+ * Versteht alle naheliegenden Schreibweisen:
+ *   31 Emma Vulin · Emma Vulin 31 · Emma Vulin alter:31 · name:Emma Vulin alter:31
+ */
+function parseAlterArgs(args) {
+  let text = (args || []).join(" ").trim();
+  let age = null;
+  const tagged = /\b(?:alter|age):\s*(\d{1,3})\b/i.exec(text);
+  if (tagged) {
+    age = parseInt(tagged[1], 10);
+    text = text.replace(tagged[0], " ");
+  } else {
+    const lead = /^(\d{1,3})\s+/.exec(text);
+    const trail = /\s+(\d{1,3})$/.exec(text);
+    if (lead) {
+      age = parseInt(lead[1], 10);
+      text = text.slice(lead[0].length);
+    } else if (trail) {
+      age = parseInt(trail[1], 10);
+      text = text.slice(0, trail.index);
+    }
+  }
+  const name = text.replace(/\b(?:name|promi):/gi, " ").replace(/\s+/g, " ").trim();
+  return { age, name };
+}
 
 /** Setzt das Alter auf allen Tipps der laufenden + angekündigten Saison ohne Punkte. */
 function setAgeForOpenPicks(celebId, age) {
@@ -99,3 +124,4 @@ function picksWithoutAge() {
 module.exports = cmd;
 module.exports.setAgeForOpenPicks = setAgeForOpenPicks;
 module.exports.picksWithoutAge = picksWithoutAge;
+module.exports.parseAlterArgs = parseAlterArgs;

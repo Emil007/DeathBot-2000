@@ -35,3 +35,18 @@ test("/alter fills missing ages per season and the warning disappears", async ()
   assert.deepStrictEqual(ages.map((r) => r.age_at_pick), [30, 31]);
   assert.strictEqual(alter.picksWithoutAge().length, 0);
 });
+
+test("/alter understands every reasonable argument order", () => {
+  const { parseAlterArgs } = alter;
+  const want = { age: 53, name: "Emily Larson" };
+  for (const input of [
+    "53 Emily Larson",
+    "Emily Larson 53",
+    "Emily Larson alter:53",
+    "name:Emily Larson alter:53",
+    "alter:53 name:Emily Larson",
+  ]) {
+    assert.deepStrictEqual(parseAlterArgs(input.split(" ")), want, input);
+  }
+  assert.deepStrictEqual(parseAlterArgs(["Emily", "Larson"]), { age: null, name: "Emily Larson" });
+});
