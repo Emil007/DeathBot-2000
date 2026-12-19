@@ -12,9 +12,6 @@ const {
 const db = require("../db");
 const pageLookup = require("../wiki/page-lookup");
 
-// ANNAHME: M1 (safe-text.js) und M10 (gate.js) sind in diesem Workspace noch nicht
-// gemerged. Fehlt die Datei, gilt ein vertragsgleicher Fallback. Ist sie da, gewinnt
-// ihr Export bei jedem Aufruf (kein eingefrorener Binding).
 const Ephemeral = MessageFlags.Ephemeral;
 const LOOKUP_FAIL =
   "Lookup fehlgeschlagen. Die URL ist keine Wikipedia-Seite, oder Wikipedia antwortet nicht.";

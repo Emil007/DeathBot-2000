@@ -177,25 +177,6 @@ async function replyText(msg, content) {
 }
 
 /**
- * ANNAHME: findPlayerByQuery liegt bei M3 und kann in diesem Stand noch LIKE.
- * Nach dem Laden der Befehle zählt nur eine Snowflake — "%" trifft niemanden.
- */
-function installSnowflakePlayerQuery() {
-  if (db.findPlayerByQuery && db.findPlayerByQuery.snowflakeOnly) return;
-  const original = db.findPlayerByQuery.bind(db);
-  const wrapped = (query) => {
-    if (query == null) return null;
-    const q = String(query).trim();
-    if (!SNOWFLAKE.test(q)) return null;
-    return original(q);
-  };
-  wrapped.snowflakeOnly = true;
-  db.findPlayerByQuery = wrapped;
-}
-
-installSnowflakePlayerQuery();
-
-/**
  * Letztes Argument ist die Punktzahl. Spieler nur per Mention oder Snowflake.
  * @returns {{ error: "mention" | "usage" } | { snowflake: string, points: number }}
  */
@@ -383,7 +364,6 @@ module.exports.mentionOpts = mentionOpts;
 module.exports.acceptedWikiUrl = acceptedWikiUrl;
 module.exports.hideLinkPreview = hideLinkPreview;
 module.exports.resolveSnowflakePoints = resolveSnowflakePoints;
-module.exports.installSnowflakePlayerQuery = installSnowflakePlayerQuery;
 module.exports.draftBlock = draftBlock;
 module.exports.RETRY_DELAY_MS = RETRY_DELAY_MS;
 module.exports.NOT_REGISTERED = NOT_REGISTERED;

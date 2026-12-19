@@ -2137,6 +2137,28 @@ function findCardsByName(query, days = 30) {
     .all(like, `-${Number(days)} days`);
 }
 
+/**
+ * Einträge für den Tagesbericht: alles seit dem letzten Bericht (meta
+ * daily_summary_last), beim allerersten Mal bzw. nach langer Pause höchstens
+ * `maxHours` zurück. So taucht nichts doppelt auf und nichts fällt durch.
+ */
+function deathsSinceLastSummary(maxHours = 26) {
+  const last = getMeta("daily_summary_last");
+  const floor = db.prepare("SELECT datetime('now', ?) AS t").get(`-${maxHours} hours`).t;
+  const since = last && last > floor ? last : floor;
+  return db
+    .prepare(
+      `SELECT * FROM announced_deaths
+       WHERE announced_at > ? AND card_retracted_at IS NULL
+       ORDER BY announced_at ASC`
+    )
+    .all(since);
+}
+
+function markSummaryPosted() {
+  setMeta("daily_summary_last", db.prepare("SELECT datetime('now') AS t").get().t);
+}
+
 function deathsSinceHours(hours) {
   return db
     .prepare(
@@ -2449,6 +2471,8 @@ function takePendingPaste(userId) {
 }
 
 module.exports = {
+  deathsSinceLastSummary,
+  markSummaryPosted,
   setCardMessage,
   recentCards,
   markCardRetracted,

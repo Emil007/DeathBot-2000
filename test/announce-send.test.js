@@ -493,6 +493,8 @@ test("daily summary uses the three review sentences and stays quiet while offlin
   assert.match(empty[0].content, /Die Sense gähnt/);
   assert.deepStrictEqual(empty[0].allowedMentions, { parse: [] });
 
+  // Nächster Tag: der letzte Bericht liegt eine Stunde zurück.
+  db.setMeta("daily_summary_last", db.getDb().prepare("SELECT datetime('now', '-1 hour') AS t").get().t);
   db.getDb()
     .prepare(
       `INSERT INTO announced_deaths (entry_id, name, url, lang, announced_at)
@@ -506,6 +508,11 @@ test("daily summary uses the three review sentences and stays quiet while offlin
     /Tagesbericht\*\* — 1 neue Einträge seit gestern\. Nicht jeder davon stand auf einer Tippliste\./
   );
   assert.match(filled[0].content, /🌍 \*\*International:\*\*/);
+
+  // Direkt danach nochmal: nichts doppelt.
+  const again = [];
+  await announceDailySummary(clientFor(textChannel(again)), config);
+  assert.match(again[0].content, /Die Sense gähnt/);
 });
 
 test("formatReconcileSummary uses the Review 7 German sentences", () => {

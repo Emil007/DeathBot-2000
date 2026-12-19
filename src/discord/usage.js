@@ -38,22 +38,33 @@ function levenshtein(a, b) {
   return dp[m][n];
 }
 
-function suggestCommands(query, commands, { admin = false, limit = 3 } = {}) {
+/** Genau zwei benachbarte Buchstaben vertauscht ("lsite" → "liste"). */
+function isSwap(a, b) {
+  if (a.length !== b.length || a === b) return false;
+  const diff = [];
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) diff.push(i);
+  return diff.length === 2 && diff[1] === diff[0] + 1 && a[diff[0]] === b[diff[1]] && a[diff[1]] === b[diff[0]];
+}
+
+function suggestCommands(query, commands, { admin = false, limit = 3, strict = false } = {}) {
   const q = String(query || "").toLowerCase();
   if (!q) return [];
+  if (strict && q.length < 3) return [];
+  // strict (Server): nur echte Vertipper, z.B. "scroes" → scores, nicht "lol" → go.
+  const maxDist = strict ? Math.max(1, Math.floor(q.length / 3)) : Math.max(3, Math.floor(q.length / 2));
   const scored = [];
   for (const cmd of uniqueCommands(commands)) {
     if (cmd.admin && !admin) continue;
     const names = [cmd.name, ...(cmd.aliases || [])];
     let best = Infinity;
     for (const n of names) {
-      const d = levenshtein(q, n.toLowerCase());
+      const d = isSwap(q, n.toLowerCase()) ? 1 : levenshtein(q, n.toLowerCase());
       if (d < best) best = d;
-      if (n.toLowerCase().startsWith(q) || q.startsWith(n.toLowerCase())) {
+      if (!strict && (n.toLowerCase().startsWith(q) || q.startsWith(n.toLowerCase()))) {
         best = Math.min(best, 1);
       }
     }
-    if (best <= Math.max(3, Math.floor(q.length / 2))) {
+    if (best <= maxDist) {
       scored.push({ name: cmd.name, dist: best });
     }
   }

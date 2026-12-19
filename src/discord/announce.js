@@ -13,21 +13,10 @@ const {
   stripTrailingDeathDate,
 } = require("../wiki/death-brief");
 
-// ANNAHME: M1 (time.js, safe-text.js) ist in diesem Workspace noch nicht gemerged.
-// Die echten Module gewinnen, sobald sie da sind. Bis dahin gelten dieselben Verträge.
-const timeApi = loadTimeApi();
-const { parseCalendarDate, calendarDate } = timeApi;
-const { sanitizeDisplayName, mentionOpts } = loadSafeText();
+const { parseCalendarDate, calendarDate } = require("../db/time");
+const { sanitizeDisplayName, mentionOpts } = require("./safe-text");
 
 const CHANNEL_LOG_CODES = new Set([10003, 50001, 50013]);
-
-function loadTimeApi() {
-  return require("../db/time");
-}
-
-function loadSafeText() {
-  return require("./safe-text");
-}
 
 function emojiBanner(config) {
   return Array(config.alertEmojiRepeat).fill(config.alertEmoji).join(" ");
@@ -610,7 +599,7 @@ async function announceDailySummary(client, config) {
   const channelId = config.channelAllDeaths;
   const channel = await requireTextChannel(client, channelId, config, "announceDailySummary");
 
-  const rows = db.deathsSinceHours(26);
+  const rows = db.deathsSinceLastSummary(26);
   if (!rows.length) {
     await sendPayload(
       channel,
@@ -622,6 +611,7 @@ async function announceDailySummary(client, config) {
       config,
       "announceDailySummary"
     );
+    db.markSummaryPosted();
     return;
   }
 
@@ -701,6 +691,7 @@ async function announceDailySummary(client, config) {
           : "";
     await sendPayload(channel, channelId, { content: chunks[i] + more }, client, config, "announceDailySummary");
   }
+  db.markSummaryPosted();
 }
 
 function formatReconcileSummary(hits, season) {

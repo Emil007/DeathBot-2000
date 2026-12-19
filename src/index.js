@@ -24,13 +24,14 @@ const { startDailySummary } = require("./jobs/daily-summary");
 const { startYearRollover, runYearRollover } = require("./jobs/year-rollover");
 const { runDeathpoolChannelSetup, handleChannelSetupInteraction } = require("./jobs/channel-setup");
 const { startAutoBackup } = require("./backup");
-const { startPresence } = require("./discord/presence");
+const { startPresence, resetPresenceCache, refreshPresence } = require("./discord/presence");
 
 const EPHEMERAL = { flags: MessageFlags.Ephemeral };
 const USER_ERROR_TEXT = "Das hat nicht geklappt. Der Admin sieht den Grund im Log.";
 const GUILD_ONLY_TEXT = "Dieser Bot antwortet nur in seiner einen Guild.";
 const ADMIN_ONLY_TEXT = "Nur der Admin darf das.";
-const DATA_DM_TEXT = "Datenbefehle nur in der Guild.";
+const DATA_DM_TEXT =
+  "Rangliste, Spieler und Promi-Infos gibt es nur im Server (z.B. `/scores`). Deine eigene Liste siehst du hier mit `!liste`.";
 
 // Nicht-Admin-Befehle, die Punkte oder Listen zeigen. In der DM aus — auch für den Admin.
 // liste ist bewusst NICHT dabei: Die EIGENE Liste gehört zum DM-Self-Service-Workflow
@@ -262,6 +263,10 @@ async function main() {
     });
     startAutoBackup(config, client);
     startPresence(client, config, db);
+    client.on("shardReady", () => {
+      resetPresenceCache();
+      refreshPresence(client, config, db).catch(() => {});
+    });
   });
 
   client.on("interactionCreate", async (interaction) => {
@@ -366,12 +371,17 @@ async function main() {
     const name = (parts.shift() || "").toLowerCase();
     const cmd = commands.get(name);
     if (!cmd) {
-      const suggestions = suggestCommands(name, commands, { admin: isAdminActor(msg, config) });
+      const suggestions = /^[a-zäöüß][\wäöüß-]+$/i.test(name)
+        ? suggestCommands(name, commands, { admin: isAdminActor(msg, config), strict: Boolean(msg.guildId) })
+        : [];
+      // Im Server nur antworten, wenn es nach einem Vertipper bei einem echten
+      // Befehl aussieht. "!!!", "!lol" & Co. bleiben unkommentiert. In der DM immer.
+      if (msg.guildId && !suggestions.length) return;
       await msg.reply(withMentions(unknownCommandText(name, config, suggestions))).catch(() => {});
       return;
     }
 
-    // ANNAHME: liste/scores/players/celeb/celebs (inkl. Aliase) sind in der DM für alle aus.
+    // scores/players/celeb/celebs sind in der DM aus (siehe DM_DATA_COMMANDS); die eigene Liste geht.
     if (!msg.guildId && isDmDataCommand(cmd)) {
       await msg.reply(withMentions(DATA_DM_TEXT)).catch(() => {});
       return;

@@ -54,9 +54,14 @@ function statusText(count) {
   return `Heute schon ${n} Leichen. Die Sense ist pünktlich.`;
 }
 
-async function applyPresence(client, count) {
+let lastState = null;
+
+async function applyPresence(client, count, { force = false } = {}) {
   if (!client?.user) return;
   const state = statusText(count);
+  // Nur bei Änderung an Discord schicken (Refresh läuft jede Minute).
+  if (!force && state === lastState) return;
+  lastState = state;
   try {
     await client.user.setPresence({
       status: "online",
@@ -94,6 +99,7 @@ function recordAllDeathAnnounce(client, config, db) {
 }
 
 function startPresence(client, config, db) {
+  lastState = null;
   refreshPresence(client, config, db).catch(() => {});
   // Refresh often enough to flip to 0 after local midnight
   const timer = setInterval(() => {
@@ -103,7 +109,13 @@ function startPresence(client, config, db) {
   console.log(`[presence] ${statusText(readDayCount(db, config.tz).count)} (TZ=${config.tz || "UTC"})`);
 }
 
+/** Neue Gateway-Sitzung: Discord hat den Status vergessen, beim nächsten Refresh neu senden. */
+function resetPresenceCache() {
+  lastState = null;
+}
+
 module.exports = {
+  resetPresenceCache,
   startPresence,
   refreshPresence,
   recordAllDeathAnnounce,

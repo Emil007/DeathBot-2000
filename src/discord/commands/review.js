@@ -1,19 +1,8 @@
-const fs = require("fs");
-const path = require("path");
 const db = require("../../db");
 const { sendNextReview } = require("../celeb-review");
 const { resolveAdminTarget } = require("../admin-notify");
 
-// ANNAHME: siehe celeb-review.js — mentionOpts kommt aus M1, sonst vertragsgleicher Fallback.
-function mentionOpts() {
-  const abs = path.join(__dirname, "..", "safe-text.js");
-  if (!fs.existsSync(abs)) return { allowedMentions: { parse: [] } };
-  const mod = require(abs);
-  if (typeof mod.mentionOpts !== "function") {
-    throw new Error("safe-text.js must export mentionOpts");
-  }
-  return mod.mentionOpts();
-}
+const { mentionOpts } = require("../safe-text");
 
 const SCOPE_REJECT = "`anmeldung` oder `pool`.";
 

@@ -535,8 +535,8 @@ function mergeHits(categoryHits, listHits) {
 }
 
 /**
- * ANNAHME: Retract-Kandidaten laufen im selben findDeathsByCategory-Aufruf mit,
- * damit ein error-Ergebnis den Retract sperrt, ohne einen zweiten Scan.
+ * Retract-Kandidaten laufen im selben findDeathsByCategory-Aufruf mit, damit
+ * ein Fehlerergebnis die Rücknahme sperrt, ohne einen zweiten Scan.
  */
 function celebsForCategoryScan() {
   const map = new Map();
@@ -598,19 +598,9 @@ function normalizeListHit(hit, celebById) {
 
 function listHitsFor(celebs, entries, mode, akaById, blacklistById) {
   const celebById = new Map(celebs.map((c) => [c.id, c]));
-  if (typeof match.buildPoolIndex === "function" && typeof match.matchEntriesToIndex === "function") {
-    const index = match.buildPoolIndex(celebs, { akaById, blacklistById });
-    const raw = match.matchEntriesToIndex(index, entries, { mode }) || [];
-    return raw.map((h) => normalizeListHit(h, celebById)).filter(Boolean);
-  }
-  // ANNAHME: bis M10 den Index exportiert, bleibt der bisherige Listen-Match.
-  if (mode === "auto" && typeof match.findPoolMatches === "function") {
-    return match.findPoolMatches(entries) || [];
-  }
-  if (mode === "announced" && typeof match.findPoolMatchesForAnnounced === "function") {
-    return match.findPoolMatchesForAnnounced(entries) || [];
-  }
-  return [];
+  const index = match.buildPoolIndex(celebs, { akaById, blacklistById });
+  const raw = match.matchEntriesToIndex(index, entries, { mode }) || [];
+  return raw.map((h) => normalizeListHit(h, celebById)).filter(Boolean);
 }
 
 function rememberCategory(byCeleb, id, result) {

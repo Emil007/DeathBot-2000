@@ -40,11 +40,7 @@ function safeName(raw) {
   }
 }
 
-/**
- * Kalendertag YYYY-MM-DD in der Bot-Zeitzone.
- * ANNAHME: src/db/time.js (M1) fehlt in diesem Workspace noch; dieselbe
- * Intl-Regel wird benutzt, sobald das Modul da ist.
- */
+/** Kalendertag YYYY-MM-DD in der Bot-Zeitzone. */
 function calendarDate(instant, timeZone) {
   const api = timeApi();
   if (typeof api?.calendarDate === "function") return api.calendarDate(instant, timeZone);
@@ -304,9 +300,8 @@ async function runYearRolloverBody(client, config, { force = false, now = null }
     throw e;
   }
 
-  // ANNAHME: M3 schreibt pending_season_review in der Aktivierung. Fehlt der
-  // Wert (M3 noch nicht gemerged), merken wir die archivierte Id hier, bevor
-  // der Post läuft. Ein Fehlschlag löscht sie nicht.
+  // Archivierte Saison merken, bevor die Bilanz gepostet wird: schlägt der Post
+  // fehl, holt der nächste Lauf ihn nach.
   rememberPending(res.archived.id);
   await reportUnfinishedDrafts(client, config, res.activated).catch((e) =>
     logError(client, config, e, { where: "year-rollover unfinished drafts" }).catch(() => {})
