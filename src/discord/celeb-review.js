@@ -1,5 +1,3 @@
-const fs = require("fs");
-const path = require("path");
 const {
   EmbedBuilder,
   ActionRowBuilder,
@@ -34,69 +32,8 @@ const REVIEW_BUTTONS = [
   { action: "skip", label: "Überspringen", style: ButtonStyle.Secondary },
 ];
 
-function contractModule(absPath) {
-  if (!fs.existsSync(absPath)) return null;
-  return require(absPath);
-}
-
-function fallbackSanitizeDisplayName(raw) {
-  if (raw == null) return "„Unbenannt“";
-  let s = String(raw);
-  s = s.replace(/[\u0000-\u001F\u007F-\u009F\u2028\u2029]/g, "");
-  s = s.replace(/[*_~|`<>@[\]()]/g, "");
-  s = s.replace(/[ \t\f\v\u00a0]+/g, " ").trim();
-  if (s.length > 80) s = s.slice(0, 80).trim();
-  return s || "„Unbenannt“";
-}
-
-function fallbackWithWikiSlot(fn) {
-  if (!fallbackWithWikiSlot.state) {
-    fallbackWithWikiSlot.state = { active: 0, wait: [] };
-  }
-  const state = fallbackWithWikiSlot.state;
-  return new Promise((resolve, reject) => {
-    const start = () => {
-      state.active += 1;
-      Promise.resolve()
-        .then(() => fn())
-        .then(resolve, reject)
-        .finally(() => {
-          state.active -= 1;
-          const next = state.wait.shift();
-          if (next) next();
-        });
-    };
-    if (state.active < 2) start();
-    else state.wait.push(start);
-  });
-}
-
-function sanitizeDisplayName(raw) {
-  const mod = contractModule(path.join(__dirname, "safe-text.js"));
-  if (!mod) return fallbackSanitizeDisplayName(raw);
-  if (typeof mod.sanitizeDisplayName !== "function") {
-    throw new Error("safe-text.js must export sanitizeDisplayName");
-  }
-  return mod.sanitizeDisplayName(raw);
-}
-
-function mentionOpts() {
-  const mod = contractModule(path.join(__dirname, "safe-text.js"));
-  if (!mod) return { allowedMentions: { parse: [] } };
-  if (typeof mod.mentionOpts !== "function") {
-    throw new Error("safe-text.js must export mentionOpts");
-  }
-  return mod.mentionOpts();
-}
-
-function withWikiSlot(fn) {
-  const mod = contractModule(path.join(__dirname, "..", "wiki", "gate.js"));
-  if (!mod) return fallbackWithWikiSlot(fn);
-  if (typeof mod.withWikiSlot !== "function") {
-    throw new Error("gate.js must export withWikiSlot");
-  }
-  return mod.withWikiSlot(fn);
-}
+const { sanitizeDisplayName, mentionOpts } = require("./safe-text");
+const { withWikiSlot } = require("../wiki/gate");
 
 function hidden(content) {
   return { content, flags: Ephemeral, ...mentionOpts() };
@@ -543,8 +480,19 @@ async function handleReviewInteraction(ctx, interaction) {
     // die Navigation nach einem Merge in der announced-Queue.
     const { season, seasonId } = seasonForQueue(celebId);
     confirmFromProposal(celebId, celeb, q);
+    const fresh = db.getDb().prepare("SELECT age_at_pick FROM celebs WHERE id = ?").get(celebId);
+    const pickNoAge = seasonId
+      ? db
+          .getDb()
+          .prepare("SELECT COUNT(*) AS c FROM picks WHERE celeb_id = ? AND season_id = ? AND age_at_pick IS NULL")
+          .get(celebId, seasonId).c
+      : 0;
+    const ageWarning =
+      fresh?.age_at_pick == null && pickNoAge > 0
+        ? `\n⚠️ Kein Alter bekannt: ein Treffer gäbe **0 Punkte**. Nachtragen mit \`/alter name:${sanitizeDisplayName(celeb.name)} alter:…\`.`
+        : "";
     await interaction.update({
-      content: `Bestätigt **${sanitizeDisplayName(celeb.name)}** → Auto-Match an.`,
+      content: `Bestätigt **${sanitizeDisplayName(celeb.name)}** → Auto-Match an.${ageWarning}`,
       embeds: [],
       components: [],
       ...mentionOpts(),

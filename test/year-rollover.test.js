@@ -1444,8 +1444,8 @@ test("draft reminder is a DM the day before start and does not switch seasons", 
   assert.strictEqual(res.reminded, 1);
   assert.strictEqual(dms.length, 1);
   assert.strictEqual(dms[0].id, "4242");
-  assert.ok(dms[0].payload.content.includes("noch nicht `fertig` gesagt"));
-  assert.ok(dms[0].payload.content.includes("2027-01-01"));
+  assert.ok(dms[0].payload.content.includes("Morgen startet die Saison"));
+  assert.ok(dms[0].payload.content.includes("`fertig`"));
   assert.deepStrictEqual(dms[0].payload.allowedMentions, { parse: [] });
   assert.strictEqual(db.getMeta(`draft_remind_${announced.id}_4242`), "sent");
   assert.strictEqual(db.getMeta(`draft_remind_${announced.id}_4343`), null);
@@ -1454,6 +1454,27 @@ test("draft reminder is a DM the day before start and does not switch seasons", 
   const again = await remindUnfinalizedDrafts(client, config, now);
   assert.strictEqual(again.reminded, 0);
   assert.strictEqual(dms.length, 1);
+
+  // 3 Tage vorher gibt es eine eigene, frühere Erinnerung.
+  const early = await remindUnfinalizedDrafts(client, config, new Date("2026-12-29T17:00:00Z"));
+  assert.strictEqual(early.reminded, 1);
+  assert.ok(dms[1].payload.content.includes("In 3 Tagen"));
+  // An anderen Tagen nichts.
+  const off = await remindUnfinalizedDrafts(client, config, new Date("2026-12-30T17:00:00Z"));
+  assert.strictEqual(off.reminded, 0);
+
+  // Nach dem Wechsel: offene Listen mit Namen werden gemeldet.
+  const entry = db.getDb().prepare("SELECT id FROM pick_drafts WHERE player_id = ? AND season_id = ?").get(openPlayer.id, announced.id);
+  db.getDb().prepare("INSERT INTO pick_draft_entries (draft_id, raw_name, position) VALUES (?, 'Someone', 1)").run(entry.id);
+  const sent = [];
+  const n = await require("../src/jobs/year-rollover").reportUnfinishedDrafts(
+    { users: { fetch: async (id) => ({ send: async (p) => sent.push([id, p.content]) }) } },
+    { ...config, adminId: "1", channelLog: "" },
+    announced
+  );
+  assert.strictEqual(n, 1);
+  assert.ok(sent.some(([id, c]) => id === "4242" && c.includes("zählt deshalb leider nicht")));
+  assert.ok(sent.some(([id, c]) => id === "1" && c.includes("Offen (1 Namen)")));
 });
 
 test("formatSeasonReviewText empty season has no null and the new lines", () => {

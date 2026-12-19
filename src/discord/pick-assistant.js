@@ -121,34 +121,8 @@ const fewUsers = new Set();
 const memoryUnlinkedAck = new Set();
 let ackColumnKnown = null;
 
-function loadSafeText() {
-  return require("./safe-text");
-}
-
-function loadWikiGate() {
-  return require("../wiki/gate");
-}
-
-const safeText = loadSafeText();
-const wikiGate = loadWikiGate();
-const sanitizeDisplayName =
-  typeof safeText.sanitizeDisplayName === "function" ? safeText.sanitizeDisplayName : fallbackSanitize;
-const mentionOpts =
-  typeof safeText.mentionOpts === "function"
-    ? safeText.mentionOpts
-    : () => ({ allowedMentions: { parse: [] } });
-const withWikiSlot =
-  typeof wikiGate.withWikiSlot === "function" ? wikiGate.withWikiSlot : (fn) => fn();
-const allowUserWiki =
-  typeof wikiGate.allowUserWiki === "function" ? wikiGate.allowUserWiki : () => true;
-
-function fallbackSanitize(raw) {
-  let s = String(raw ?? "").replace(/[\u0000-\u001F\u007F]/g, " ");
-  s = s.replace(/[*_~|`<>@\[\]()]/g, "");
-  s = s.replace(/\s+/g, " ").trim();
-  if (s.length > 80) s = s.slice(0, 80).trim();
-  return s || "\u201EUnbenannt\u201C";
-}
+const { sanitizeDisplayName, mentionOpts } = require("./safe-text");
+const { withWikiSlot, allowUserWiki } = require("../wiki/gate");
 
 function entryDisplayName(e) {
   // Präferiert den kanonischen Wikipedia-Titel (resolved_name), z.B. “R-Truth”

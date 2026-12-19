@@ -40,7 +40,6 @@ const pendingPickBySeason = new Map();
 /** Saisons, deren onDecided in diesem Prozess schon lief. */
 const decidedSeasonIds = new Set();
 
-const localNameChains = new Map();
 let setupChain = Promise.resolve();
 
 let waitGen = 0;
@@ -57,25 +56,7 @@ function mentionOpts() {
 }
 
 function lockChannelName(name, fn) {
-  const impl =
-    typeof yearRollover.withChannelNameLock === "function"
-      ? yearRollover.withChannelNameLock
-      : fallbackNameLock;
-  return Promise.resolve(impl(String(name), fn));
-}
-
-function fallbackNameLock(name, fn) {
-  const key = String(name);
-  const prev = localNameChains.get(key) || Promise.resolve();
-  const run = prev.then(() => fn(), () => fn());
-  localNameChains.set(
-    key,
-    run.then(
-      () => {},
-      () => {}
-    )
-  );
-  return run;
+  return Promise.resolve(yearRollover.withChannelNameLock(String(name), fn));
 }
 
 function isChannelSetupCustomId(customId) {
@@ -1165,7 +1146,6 @@ function _resetForTest() {
   recentlyDecided.clear();
   pendingPickBySeason.clear();
   decidedSeasonIds.clear();
-  localNameChains.clear();
   setupChain = Promise.resolve();
   disarmWait();
   deleteSetupMeta();

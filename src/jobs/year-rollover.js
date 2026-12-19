@@ -308,6 +308,9 @@ async function runYearRolloverBody(client, config, { force = false, now = null }
   // Wert (M3 noch nicht gemerged), merken wir die archivierte Id hier, bevor
   // der Post läuft. Ein Fehlschlag löscht sie nicht.
   rememberPending(res.archived.id);
+  await reportUnfinishedDrafts(client, config, res.activated).catch((e) =>
+    logError(client, config, e, { where: "year-rollover unfinished drafts" }).catch(() => {})
+  );
   const oldChannelId = res.archived.deathpool_channel_id || null;
   retarget(res.archived.id, res.activated.id);
 
@@ -384,6 +387,52 @@ async function runYearRolloverBody(client, config, { force = false, now = null }
  * wirklich neuen Kanal in die neue Saison schreiben (die alte ID wird nicht
  * kopiert), Bilanz der archivierten Saison posten.
  */
+/**
+ * Nach dem Wechsel: Wer hatte eine Liste, aber nie `fertig` gesagt? Diese
+ * Namen zählen nicht. Spieler und Admin erfahren es, statt dass es still passiert.
+ */
+async function reportUnfinishedDrafts(client, config, season) {
+  const rows = db
+    .getDb()
+    .prepare(
+      `SELECT p.display_name, p.discord_user_id,
+              (SELECT COUNT(*) FROM pick_draft_entries e WHERE e.draft_id = d.id) AS entries
+       FROM pick_drafts d JOIN players p ON p.id = d.player_id
+       WHERE d.season_id = ? AND d.status != 'finalized'`
+    )
+    .all(season.id)
+    .filter((r) => r.entries > 0);
+  if (!rows.length) return 0;
+  for (const r of rows) {
+    if (!r.discord_user_id) continue;
+    try {
+      const user = await client.users.fetch(String(r.discord_user_id));
+      await user.send({
+        content: `Die Saison ${season.year} hat begonnen. Deine Liste (${r.entries} Namen) war nicht mit \`fertig\` abgeschlossen und zählt deshalb leider nicht. Wenn das ein Versehen war, sprich den Admin an.`,
+        ...mentionOpts(),
+      });
+    } catch {
+      /* DMs zu: der Admin bekommt die Liste trotzdem */
+    }
+  }
+  const list = rows.map((r) => `${safeName(r.display_name)} (${r.entries} Namen)`).join(", ");
+  await logEvent(client, config, {
+    kind: "season-unfinished-drafts",
+    summary: `Saison ${season.year}: nicht abgeschlossene Listen zählen nicht – ${list}`,
+    userId: config.adminId,
+  });
+  try {
+    const admin = await client.users.fetch(String(config.adminId));
+    await admin.send({
+      content: `⚠️ Saison ${season.year} gestartet. Nicht abgeschlossen (zählen nicht): ${list}`,
+      ...mentionOpts(),
+    });
+  } catch {
+    /* Logkanal reicht */
+  }
+  return rows.length;
+}
+
 async function finalizeYearSwitch(client, config, archivedId, newYear, opts = {}) {
   const archived = db.getDb().prepare("SELECT * FROM seasons WHERE id = ?").get(archivedId);
   const oldChannelId =
@@ -677,7 +726,9 @@ async function remindUnfinalizedDrafts(client, config, now = null) {
   const tomorrow = addCalendarDays(today, 1);
   const announced = db.getAnnouncedSeason();
   if (!announced?.start_date) return { reminded: 0, reason: "no-announced" };
-  if (String(announced.start_date) !== tomorrow) {
+  // Zwei Erinnerungen: 3 Tage vorher und am Vorabend (Silvester geht leicht unter).
+  const daysBefore = [3, 1].find((n) => addCalendarDays(today, n) === String(announced.start_date));
+  if (!daysBefore) {
     return { reminded: 0, reason: "not-eve", tomorrow, start: announced.start_date };
   }
 
@@ -695,14 +746,21 @@ async function remindUnfinalizedDrafts(client, config, now = null) {
   let reminded = 0;
   const activeBefore = db.getActiveSeason()?.id;
   for (const row of rows) {
-    const metaKey = `draft_remind_${row.season_id}_${row.user_id}`;
+    // Vorabend behält den alten Schlüssel (schon gesendete Erinnerungen bleiben gültig).
+    const metaKey =
+      daysBefore === 1
+        ? `draft_remind_${row.season_id}_${row.user_id}`
+        : `draft_remind_${daysBefore}d_${row.season_id}_${row.user_id}`;
     if (db.getMeta(metaKey) === "sent") continue;
     try {
       const user = await client.users.fetch(row.user_id);
       const dm = user?.createDM ? await user.createDM() : null;
       if (!dm?.send) throw new Error("draft reminder: DM nicht sendbar");
       const msg = await dm.send({
-        content: `Du hast noch nicht \`fertig\` gesagt. Ohne das zählt die Liste am ${announced.start_date} nicht.`,
+        content:
+          daysBefore === 1
+            ? `⏰ Morgen startet die Saison ${announced.year} und deine Liste ist noch nicht abgeschlossen. Schreib mir \`fertig\`, sonst zählt sie nicht.`
+            : `⏰ In ${daysBefore} Tagen (${announced.start_date}) startet die Saison ${announced.year}. Deine Liste ist noch nicht abgeschlossen: schreib mir \`fertig\`, sonst zählt sie nicht.`,
         ...mentionOpts(),
       });
       if (!msg) continue;
@@ -813,6 +871,7 @@ function startYearRollover(client, config) {
 }
 
 module.exports = {
+  reportUnfinishedDrafts,
   runYearRollover,
   startYearRollover,
   finalizeYearSwitch,

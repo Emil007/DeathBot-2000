@@ -67,7 +67,8 @@ const cmd = {
     const wasDead = celeb.is_alive === 0;
     const wasName = celeb.name;
 
-    const season = db.getActiveSeason();
+    // Alter zum Start der Saison, in der der Promi getippt ist (laufend vor angekündigt).
+    const season = seasonForCeleb(celeb.id);
     let proposal;
     try {
       proposal = await lookupUrl(ctx.config.userAgent, last, season.start_date, celeb.sheet_age_hint);
@@ -129,5 +130,16 @@ const cmd = {
     await msg.reply({ content: bits.join(" "), ...mentionOpts() });
   },
 };
+
+function seasonForCeleb(celebId) {
+  const active = db.getActiveSeason();
+  const announced = db.getAnnouncedSeason();
+  const picked = (season) =>
+    season &&
+    db.getDb().prepare("SELECT 1 FROM picks WHERE celeb_id = ? AND season_id = ? LIMIT 1").get(celebId, season.id);
+  if (picked(active)) return active;
+  if (picked(announced)) return announced;
+  return active;
+}
 
 module.exports = cmd;
