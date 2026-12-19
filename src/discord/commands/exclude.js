@@ -5,7 +5,7 @@ const cmd = {
   name: "exclude",
   admin: true,
   group: "match",
-  description: "Celeb vom automatischen Wiki-Matching ausschließen",
+  description: "Celeb nicht mehr automatisch erkennen (nur noch /kill von Hand)",
   usage: "/exclude name:<Name>\n{prefix}exclude <Name>",
   examples: ["/exclude name:Foo Bar", "{prefix}exclude Foo Bar"],
   options: [

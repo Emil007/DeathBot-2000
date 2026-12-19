@@ -22,7 +22,7 @@ const cmd = {
   name: "admin-post",
   aliases: ["gregg"],
   admin: true,
-  group: "everyone",
+  group: "season",
   description:
     "Postet als der Bot eine Nachricht an einen Channel oder als DM an einen User (Admin)",
   usage:

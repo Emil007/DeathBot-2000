@@ -15,7 +15,9 @@ const cmd = {
   name: "resurrect",
   admin: true,
   group: "match",
-  description: "Belebt einen Celeb wieder (Punkte-Rückbuchung wie Retract)",
+  description: "Falscher Tod: Person lebt doch → Punkte zurück, Widerruf im Deathpool",
+  details:
+    "Für Fehlalarme: Wikipedia hat jemanden fälschlich als tot geführt. Der Celeb lebt wieder, vergebene Punkte werden zurückgebucht und im Deathpool-Kanal steht ein Widerruf. Der Celeb bleibt im Auto-Matching (stirbt er später wirklich, zählt es). Falsche Person verknüpft? → /relink. Pick soll gar nicht zählen? → /invalidate.",
   usage: "/resurrect name:<Name>\n{prefix}resurrect <Name>",
   examples: ["/resurrect name:Ozzy Osbourne", "{prefix}resurrect Ozzy Osbourne"],
   options: [

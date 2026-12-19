@@ -15,7 +15,7 @@ const cmd = {
   name: "kill",
   admin: true,
   group: "match",
-  description: "Markiert einen Celeb manuell als tot",
+  description: "Celeb von Hand als tot markieren und Punkte vergeben",
   usage: "/kill name:<Name>\n{prefix}kill <Name>",
   examples: ["/kill name:Ozzy Osbourne", "{prefix}kill Ozzy Osbourne"],
   options: [

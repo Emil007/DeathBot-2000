@@ -1792,16 +1792,6 @@ function getUnconfirmedDeaths() {
     .all();
 }
 
-/** @deprecated use applyDeath */
-function markCelebDead(celebId, diedAt, wikiUrl) {
-  applyDeath(celebId, {
-    confirmed: true,
-    source: "manual",
-    diedAt,
-    wikiUrl,
-  });
-}
-
 function addPoints(playerId, points) {
   db.prepare("UPDATE players SET base_points = base_points + ? WHERE id = ?").run(points, playerId);
 }
@@ -2091,22 +2081,6 @@ function recentAnnouncedIdentities(sinceIso) {
 function recentAnnouncedQids() {
   const rows = db.prepare("SELECT qid FROM announced_deaths WHERE qid IS NOT NULL AND qid != ''").all();
   return new Set(rows.map((r) => r.qid));
-}
-
-/**
- * Rohe "name"-Texte aller jemals angekündigten Zeilen (ohne Zeitfenster) —
- * dieselbe fensterlose Menge wie recentAnnouncedQids, nur für die Namens-Spur.
- * Die Normalisierung (NFD, Akzent-Strip, Suffix) passiert an der Abrufstelle im
- * Poll mit dem canonical normName/personNameFromText, weil die DB das Wiki-Modul
- * nicht laden darf (zyklische Abhängigkeit).
- * Liefert zusätzlich die url je Zeile, damit der Poll Quell-gebundene
- * Rotlink-Deduplikation (humanNamesBySource) aufbauen kann.
- */
-function recentAnnouncedNames() {
-  const rows = db
-    .prepare("SELECT name, url FROM announced_deaths WHERE name IS NOT NULL AND TRIM(name) != ''")
-    .all();
-  return rows.map((r) => ({ name: r.name, url: r.url }));
 }
 
 function seedAllWikiSeen(entries) {
@@ -2557,7 +2531,6 @@ module.exports = {
   takePendingPaste,
   confirmDeath,
   getUnconfirmedDeaths,
-  markCelebDead,
   addPoints,
   setPoints,
   playerTotal,
@@ -2578,7 +2551,6 @@ module.exports = {
   markWikiAnnounced,
   recentAnnouncedIdentities,
   recentAnnouncedQids,
-  recentAnnouncedNames,
   seedAllWikiSeen,
   repairAnnouncedBursts,
   countJunkAnnouncements,

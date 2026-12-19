@@ -17,7 +17,7 @@ const cmd = {
   aliases: ["reconcile"],
   admin: true,
   group: "season",
-  description: "Wiki-Check: Setup=stiller Abgleich, Live=sofortiger Poll",
+  description: "Wikipedia jetzt prüfen (statt auf den nächsten Poll zu warten)",
   usage: "/check\n{prefix}check",
   examples: ["/check", "{prefix}check"],
   details: "Im Setup keine Channel-Ankündigungen; Zusammenfassung per DM.",

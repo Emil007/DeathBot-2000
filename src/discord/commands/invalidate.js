@@ -6,7 +6,7 @@ const cmd = {
   admin: true,
   group: "match",
   description:
-    "Pick ungültig: Todes-Punkte rückbuchen (falls tot) + Auto-Match aus. Optional aus allen Listen entfernen.",
+    "Pick soll nicht zählen: Punkte zurück, kein Auto-Matching mehr",
   usage:
     "/invalidate name:<Name> [remove_picks:true]\n{prefix}invalidate <Name> [remove_picks]",
   examples: [

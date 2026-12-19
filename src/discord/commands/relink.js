@@ -24,7 +24,7 @@ const cmd = {
   admin: true,
   group: "match",
   description:
-    "Celeb auf richtige Person setzen: relinkt Artikel/QID, macht einen falschen Todesfall rückgängig",
+    "Falsche Person verknüpft: auf den richtigen Artikel umhängen (inkl. Picks/Punkte)",
   usage:
     "/relink name:<Name> url:<Wikipedia-URL>\n{prefix}relink <Name> <Wikipedia-URL>",
   examples: [

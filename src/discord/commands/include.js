@@ -5,7 +5,7 @@ const cmd = {
   name: "include",
   admin: true,
   group: "match",
-  description: "Celeb wieder in Auto-Wiki-Matching aufnehmen",
+  description: "Celeb wieder automatisch erkennen (Gegenstück zu /exclude)",
   usage: "/include name:<Name>\n{prefix}include <Name>",
   examples: ["/include name:Foo Bar", "{prefix}include Foo Bar"],
   options: [

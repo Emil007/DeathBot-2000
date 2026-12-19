@@ -16,7 +16,7 @@ const cmd = {
   aliases: ["pause", "setup"],
   admin: true,
   group: "season",
-  description: "Live zurücknehmen und Wiki-Cache still neu seeden",
+  description: "Saison pausieren (nicht mehr live) und Wiki-Cache still neu aufbauen",
   usage: "/ungo confirm:true\n{prefix}ungo confirm",
   examples: ["/ungo confirm:true", "{prefix}ungo confirm"],
   details:
