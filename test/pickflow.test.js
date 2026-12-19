@@ -1493,3 +1493,67 @@ test("removeDraftEntryByDeath markiert Warnung und löscht Eintrag", () => {
   const still = db.getAnnouncedDraftPreStartDeathsUnwarned(season.id);
   assert.ok(!still.some((r) => r.celeb_id === cid), "gewarnt/toter Draft-Eintrag kommt nicht erneut");
 });
+
+test("already dead person (Wikidata death date) is rejected and removed", async () => {
+  const season = db.getAnnouncedSeason();
+  const { ctx, msg } = fakeCtx("deadUser", "Dead User");
+  const pid = db
+    .getDb()
+    .prepare("INSERT INTO players (display_name, discord_user_id, base_points) VALUES ('Dead User','deadUser','0')")
+    .run().lastInsertRowid;
+  const draft = db.getOrCreateDraft(pid, season.id);
+  const orig = pageLookup.proposeWikiForName;
+  pageLookup.proposeWikiForName = async () => ({
+    wikiUrl: "https://en.wikipedia.org/wiki/Elvis_Presley",
+    wikiNorm: "en:elvis presley",
+    qid: "Q303",
+    title: "Elvis Presley",
+    proposedAge: null,
+    deathDate: "1977-08-16",
+    candidates: [{ title: "Elvis Presley", url: "https://en.wikipedia.org/wiki/Elvis_Presley", qid: "Q303", deathDate: "1977-08-16" }],
+  });
+  try {
+    await sendPick(ctx, msg, "Elvis Presley");
+    await settle();
+    await settle();
+    assert.strictEqual(db.listDraftEntries(draft.id).length, 0, "dead pick removed");
+    const text = [...msg.channel.replies, ...msg.channel.sends].map((r) => String(r[0]?.content ?? r[0])).join("\n");
+    assert.match(text, /bereits verstorben/);
+    assert.match(text, /1977-08-16/);
+  } finally {
+    pageLookup.proposeWikiForName = orig;
+  }
+});
+
+test("dead namesake among candidates is dropped, the living one is linked", async () => {
+  const season = db.getAnnouncedSeason();
+  const { ctx, msg } = fakeCtx("namesakeUser", "Namesake User");
+  const pid = db
+    .getDb()
+    .prepare("INSERT INTO players (display_name, discord_user_id, base_points) VALUES ('Namesake User','namesakeUser','0')")
+    .run().lastInsertRowid;
+  const draft = db.getOrCreateDraft(pid, season.id);
+  const orig = pageLookup.proposeWikiForName;
+  pageLookup.proposeWikiForName = async () => ({
+    wikiUrl: "https://en.wikipedia.org/wiki/John_Smith_(singer)",
+    wikiNorm: "en:john smith (singer)",
+    qid: "Q1",
+    title: "John Smith (singer)",
+    deathDate: "1990-01-01",
+    candidates: [
+      { title: "John Smith (singer)", url: "https://en.wikipedia.org/wiki/John_Smith_(singer)", norm: "en:john smith (singer)", qid: "Q1", deathDate: "1990-01-01" },
+      { title: "John Smith (actor)", url: "https://en.wikipedia.org/wiki/John_Smith_(actor)", norm: "en:john smith (actor)", qid: "Q2", proposedAge: 60 },
+    ],
+  });
+  try {
+    await sendPick(ctx, msg, "John Smith");
+    await settle();
+    await settle();
+    const entries = db.listDraftEntries(draft.id);
+    assert.strictEqual(entries.length, 1);
+    assert.strictEqual(entries[0].link_status, "linked");
+    assert.match(entries[0].wiki_url, /John_Smith_\(actor\)/);
+  } finally {
+    pageLookup.proposeWikiForName = orig;
+  }
+});

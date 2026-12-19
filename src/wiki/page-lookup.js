@@ -291,6 +291,10 @@ async function getPageMeta(client, lang, titleOrUrl) {
   const birth = parseWikidataTime(
     entity?.claims?.P569?.[0]?.mainsnak?.datavalue?.value?.time
   );
+  // Sterbedatum (P570): bereits Verstorbene lehnt der Tipp-Assistent ab.
+  const death = parseWikidataTime(
+    entity?.claims?.P570?.[0]?.mainsnak?.datavalue?.value?.time
+  );
   const links = sitelinksFromEntity(entity);
   const fullUrl =
     page.fullurl ||
@@ -303,6 +307,7 @@ async function getPageMeta(client, lang, titleOrUrl) {
     lang,
     qid,
     birthDate: birth,
+    deathDate: death || null,
     thumb: page.thumbnail?.source || null,
     enLink: links.en,
     deLink: links.de,
@@ -320,6 +325,7 @@ function proposalFromMeta(meta, seasonStartDate, sheetAge, candidates = []) {
       lang: null,
       qid: null,
       birthDate: null,
+      deathDate: null,
       proposedAge: sheetAge ?? null,
       sheetAge: sheetAge ?? null,
       thumb: null,
@@ -348,6 +354,7 @@ function proposalFromMeta(meta, seasonStartDate, sheetAge, candidates = []) {
     lang,
     qid: meta.qid || null,
     birthDate: meta.birthDate || null,
+    deathDate: meta.deathDate || null,
     proposedAge: wikiAge ?? sheetAge ?? null,
     sheetAge: sheetAge ?? null,
     thumb: meta.thumb || null,
@@ -385,6 +392,7 @@ async function proposeWikiForName(userAgent, name, seasonStartDate, sheetAge) {
           lang: meta.enLink ? "en" : meta.lang,
           qid: meta.qid,
           proposedAge: wikiAge ?? sheetAge ?? null,
+          deathDate: meta.deathDate || null,
           thumb: meta.thumb,
           snippet: hit.snippet || "",
         });
@@ -446,6 +454,7 @@ async function lookupUrl(userAgent, url, seasonStartDate, sheetAge) {
       lang: meta.enLink ? "en" : meta.lang,
       qid: meta.qid,
       proposedAge: meta.birthDate ? ageAtDate(meta.birthDate, seasonStartDate) : sheetAge,
+      deathDate: meta.deathDate || null,
       thumb: meta.thumb,
       snippet: "",
     },

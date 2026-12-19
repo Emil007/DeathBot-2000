@@ -41,6 +41,16 @@ const cmd = {
       ...rows.map(line),
     ];
 
+    const noAge = require("./alter").picksWithoutAge();
+    if (noAge.length) {
+      lines.push(
+        "",
+        `⚠️ **Ohne Alter (Treffer = 0 Punkte):** ${noAge
+          .map((r) => `${sanitizeDisplayName(r.name)} (${r.year})`)
+          .join(", ")} → \`/alter\``
+      );
+    }
+
     const remind = args.some((a) => /^(erinnern|remind|true)$/i.test(String(a)));
     if (remind && open.length) {
       let sent = 0;

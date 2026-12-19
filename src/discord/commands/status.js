@@ -115,6 +115,7 @@ const cmd = {
       `• Spieler **${snap.players}** · Picks (Saison) **${snap.picks}**`,
       `• Celebs lebend **${snap.celebsAlive}** / tot **${snap.celebsDead}** · Auto-Watch **${snap.autoWatch}** · ausgeschlossen **${snap.excluded}**`,
       `• Wiki-seen **${snap.wikiSeen}** (EN ${snap.wikiSeenEn} / DE ${snap.wikiSeenDe}) · All-deaths announced **${snap.announcedTotal}**`,
+      ...noAgeLine(),
       "",
       "**Channels**",
       `• Deathpool: ${db.resolveDeathpoolChannel(cfg) ? `\`${db.resolveDeathpoolChannel(cfg)}\`` : "_(per Start-Setup, noch keiner verknüpft)_"}`,
@@ -172,5 +173,14 @@ const cmd = {
     });
   },
 };
+
+function noAgeLine() {
+  try {
+    const rows = require("./alter").picksWithoutAge();
+    return rows.length ? [`• ⚠️ **${rows.length}** Tipp-Promis ohne Alter (Treffer = 0 Punkte) → \`/tipps\`, \`/alter\``] : [];
+  } catch {
+    return [];
+  }
+}
 
 module.exports = cmd;

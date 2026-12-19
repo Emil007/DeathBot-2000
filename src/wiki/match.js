@@ -27,7 +27,7 @@ function significantTokens(name) {
 
 function titleFromWikiPath(wikiPath) {
   if (!wikiPath) return "";
-  return decodeURIComponent(String(wikiPath).replace(/^\/wiki\//, "").replace(/_/g, " "));
+  return safeDecode(String(wikiPath).replace(/^\/wiki\//, "").replace(/_/g, " "));
 }
 
 function escapeRegExp(s) {
@@ -71,11 +71,47 @@ function wikiUrlPathKey(url) {
   }
 }
 
+/**
+ * Schlüssel der PERSON einer Listenzeile. Die Einträge tragen eine
+ * Personen-ID (entry-id.js): "en:/wiki/Person" bzw. "en:name:…". Der erste
+ * blaue Link (wikiPath) kann bei Personen ohne Artikel ein ANDERER Promi sein
+ * ("Jane Roe, 70, Ehefrau von [Promi]") und darf dann nicht treffen.
+ * Ohne Personen-ID (Kategorie-Treffer, alte Tests) bleibt wikiPath maßgeblich.
+ */
 function entryTitleKey(entry) {
-  if (!entry || !entry.wikiPath) return "";
+  if (!entry) return "";
+  const id = String(entry.id || "");
+  const personPath = /^[a-z]{2}:(\/wiki\/.+)$/.exec(id);
+  if (personPath) return foldKey(safeDecode(titleFromPathRaw(personPath[1])).toLowerCase());
+  if (/^[a-z]{2}:name:/.test(id)) {
+    const name = String(entry.text || "").split(",")[0].replace(/\s*\[[a-z]{2,3}\]\s*$/i, "");
+    return foldKey(name);
+  }
+  if (!entry.wikiPath) return "";
   const title = titleFromWikiPath(entry.wikiPath).toLowerCase();
   if (!title) return "";
   return foldKey(title);
+}
+
+/** Lesbarer Titel der Person einer Zeile (für entryMatchesCeleb). */
+function personTitle(entry) {
+  const id = String(entry?.id || "");
+  const personPath = /^[a-z]{2}:(\/wiki\/.+)$/.exec(id);
+  if (personPath) return safeDecode(titleFromPathRaw(personPath[1]));
+  if (/^[a-z]{2}:name:/.test(id)) return String(entry.text || "").split(",")[0];
+  return titleFromWikiPath(entry?.wikiPath);
+}
+
+function titleFromPathRaw(path) {
+  return String(path).replace(/^\/wiki\//, "").replace(/_/g, " ");
+}
+
+function safeDecode(s) {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
 }
 
 function sideList(map, id) {
@@ -296,8 +332,8 @@ function entryMatchesCeleb(entry, celeb, akas, blacklist) {
     }
   }
 
-  // Prefer stored wiki identity: death-list link title vs confirmed wiki path
-  const linkTitle = titleFromWikiPath(entry.wikiPath).toLowerCase();
+  // Gespeicherte Wiki-Identität gegen den Link AUF DEM NAMEN (siehe entryTitleKey)
+  const linkTitle = personTitle(entry).toLowerCase();
   if (celeb.wiki_url && linkTitle) {
     try {
       const storedPath = new URL(celeb.wiki_url).pathname.replace(/^\/wiki\//, "").replace(/_/g, " ").toLowerCase();

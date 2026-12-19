@@ -161,6 +161,41 @@ function showName(raw) {
   return sanitizeDisplayName(raw);
 }
 
+/**
+ * Ist die verknüpfte Person schon tot? Entweder in der DB als tot geführt oder
+ * mit Sterbedatum in Wikidata. Liefert { name, diedAt } oder null.
+ */
+function deadIdentity(p) {
+  if (!p) return null;
+  const known = db.deadCelebForDraftIdentity(p.qid || null, p.wikiNorm || p.norm || null);
+  if (known) return { name: known.name, diedAt: known.died_at || null };
+  if (p.deathDate) return { name: p.title || null, diedAt: String(p.deathDate).replace(/-00/g, "") };
+  return null;
+}
+
+/** Eintrag entfernen und dem Spieler sagen, dass die Person schon tot ist. */
+async function rejectDeadEntry(ctx, channel, userId, season, entry, dead) {
+  removeDraftEntryQuietly(entry.id);
+  const shown = showName(dead.name || entry.raw_name);
+  const diedAt = dead.diedAt ? ` (gestorben ${dead.diedAt})` : "";
+  if (channel?.send) {
+    await channel
+      .send({
+        content: [
+          `🪦 **${shown}**${diedAt} ist bereits verstorben und kam nicht auf die Liste.`,
+          `Schick einen anderen Namen; tote Tipps zählen für Saison **${season.year}** nicht.`,
+        ].join("\n"),
+        ...mentionOpts(),
+      })
+      .catch(() => {});
+  }
+  await logEvent(ctx.client, ctx.config, {
+    kind: "pick-reject-dead",
+    summary: `Verstorbene abgelehnt + Eintrag gelöscht: ${shown} (Saison ${season.year})`,
+    userId,
+  }).catch(() => {});
+}
+
 async function reply(msg, content) {
   const payload = { content: String(content), ...mentionOpts() };
   if (typeof msg.reply === "function") return msg.reply(payload);
@@ -627,6 +662,11 @@ async function handlePickInteraction(ctx, interaction) {
     return true;
   }
   const chosen = candidates[idx];
+  const deadChoice = deadIdentity(chosen);
+  if (deadChoice) {
+    await rejectDeadEntry(ctx, chan, userId, season, entry, deadChoice);
+    return true;
+  }
   if (busyUsers.has(userId)) {
     interruptUsers.add(userId);
     rerunUsers.add(userId);
@@ -914,6 +954,11 @@ async function consumeBareUrl(ctx, msg, season, body) {
     if (!recheckEntry(targetId, stored)) {
       throw new Error("Eintrag wurde während der Auflösung verändert — nicht überschrieben.");
     }
+    const dead = deadIdentity(proposal);
+    if (dead) {
+      await rejectDeadEntry(ctx, msg.channel, msg.author.id, season, target, dead);
+      return true;
+    }
     setLinked(targetId, {
       wikiUrl: proposal.wikiUrl,
       wikiNorm: proposal.wikiNorm,
@@ -1015,6 +1060,11 @@ async function consumeLinkCommand(ctx, msg, season, body) {
     const proposal = await pageLookup.lookupUrl(ctx.config.userAgent, stored, season.start_date, null);
     if (!recheckEntry(entryId, stored)) {
       throw new Error("Eintrag wurde während der Auflösung verändert — nicht überschrieben.");
+    }
+    const dead = deadIdentity(proposal);
+    if (dead) {
+      await rejectDeadEntry(ctx, msg.channel, msg.author.id, season, target, dead);
+      return true;
     }
     setLinked(entryId, {
       wikiUrl: proposal.wikiUrl,
@@ -1318,6 +1368,25 @@ async function resolvePendingSynchronous(ctx, channel, userId, season, draftId, 
             continue;
           }
           if (!recheckEntry(e.id, fresh.wiki_url || null)) continue;
+          // Bei mehreren Kandidaten: Verstorbene aussortieren. Bleibt genau eine
+          // lebende Person übrig, ist die Auswahl eindeutig.
+          if (Array.isArray(proposal.candidates) && proposal.candidates.length > 1) {
+            const alive = proposal.candidates.filter((c) => !deadIdentity(c));
+            if (alive.length && alive.length < proposal.candidates.length) {
+              proposal.candidates = alive;
+              if (deadIdentity(proposal)) {
+                const c0 = alive[0];
+                Object.assign(proposal, {
+                  wikiUrl: c0.url,
+                  wikiNorm: c0.norm,
+                  qid: c0.qid,
+                  proposedAge: c0.proposedAge,
+                  title: c0.title,
+                  deathDate: null,
+                });
+              }
+            }
+          }
           const { linkStatus } = classifyProposal(proposal);
           if (linkStatus === "ambiguous" || linkStatus === "linked") {
             setLinked(e.id, {
@@ -1333,26 +1402,9 @@ async function resolvePendingSynchronous(ctx, channel, userId, season, draftId, 
             // der DB als tot markiert (z.B. über die 2026-Wiki-Scans). Für die
             // announced-Saison bringen sie 0 Punkte — Eintrag zurück in den
             // Resolver-Input setzen und den Spieler per DM informieren.
-            const dead = db.deadCelebForDraftIdentity(proposal.qid, proposal.wikiNorm);
+            const dead = linkStatus === "linked" ? deadIdentity(proposal) : null;
             if (dead) {
-              removeDraftEntryQuietly(e.id);
-              const diedAt = dead.died_at ? ` (${dead.died_at})` : "";
-              if (channel.send) {
-                await channel
-                  .send({
-                    content: [
-                      `🪦 **${showName(dead.name || e.raw_name)}${diedAt}** — die Person ist bereits verstorben und kam nicht auf die Liste.`,
-                      `Schick einen anderen Namen; tote Tipps zählen für Saison **${season.year}** nicht.`,
-                    ].join("\n"),
-                    ...mentionOpts(),
-                  })
-                  .catch(() => {});
-              }
-              await logEvent(ctx.client, ctx.config, {
-                kind: "pick-reject-dead",
-                summary: `Verstorbene abgelehnt + Eintrag gelöscht: ${showName(dead.name || e.raw_name)} (Saison ${season.year})`,
-                userId,
-              }).catch(() => {});
+              await rejectDeadEntry(ctx, channel, userId, season, e, dead);
               continue;
             }
           } else {

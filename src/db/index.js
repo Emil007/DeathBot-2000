@@ -2356,6 +2356,7 @@ function statusSnapshot() {
   const recentAnnounced = db
     .prepare(
       `SELECT name, url, lang, announced_at FROM announced_deaths
+       WHERE card_message_id IS NOT NULL AND card_retracted_at IS NULL
        ORDER BY announced_at DESC LIMIT 8`
     )
     .all();
