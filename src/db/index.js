@@ -1697,6 +1697,7 @@ function applyDeath(celebId, opts = {}) {
         player: w,
         points: awardPoints,
         total: playerTotal(w.id),
+        ...(archivedSeason ? { seasonYear: season.year } : {}),
       });
     }
 
