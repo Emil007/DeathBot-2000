@@ -29,7 +29,7 @@ Bedient wird er über **Slash-Befehle** im Server (`/help`) und per **Direktnach
    - falsche Zuordnung: `falsch 3` (zeigt die anderen Kandidaten) oder `link 3 <Wikipedia-Link>`
    - ein Wikipedia-Link allein geht an den Namen, der zum Artikel passt; passt keiner, wird er ein neuer Eintrag
 3. `fertig` schließt die Liste ab. `unlock` öffnet sie wieder, solange die Saison nicht begonnen hat.
-4. Stirbt jemand von deiner Liste **vor** dem Saisonstart, schreibt dir der Bot, entfernt den Namen und du kannst Ersatz schicken. Bereits Verstorbene (laut Wikidata) werden gar nicht erst angenommen.
+4. Stirbt jemand von deiner Liste **vor** dem Saisonstart, schreibt dir der Bot. Bei einer offenen Liste entfernt er den Namen und du schickst einfach einen neuen. Bei einer abgeschlossenen Liste: `ersatz <Name>` (oder `ersatz <Wikipedia-Link>`), die Liste bleibt dabei abgeschlossen. Bereits Verstorbene (laut Wikidata) werden gar nicht erst angenommen.
 5. Ohne `fertig` zählt die Liste nur, wenn beim Saisonstart alle Namen zugeordnet sind (dann schließt der Bot sie selbst ab). Der Bot erinnert 3 Tage vor dem Start und am Vorabend, auch wer noch gar nichts geschickt hat.
 
 Maximal 50 Namen pro Liste (`MAX_PICKS_PER_PLAYER`).
@@ -38,7 +38,7 @@ Maximal 50 Namen pro Liste (`MAX_PICKS_PER_PLAYER`).
 
 | Befehl | Was er tut |
 |---|---|
-| `/scores` | Rangliste |
+| `/scores` | Rangliste mit Treffern; `/scores jahr:2026` zeigt den Endstand einer früheren Saison |
 | `/liste` | Deine Liste oder die eines anderen (`user:`) |
 | `/celebs` | Alle Prominenten im Pool (lebt/tot, wie oft getippt) |
 | `/celeb` | Einen Promi nachschlagen |

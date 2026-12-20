@@ -28,10 +28,12 @@ const CHANGE_RE = /^(?:änder\w*|aender\w*|change)\s+(\d+)\s+(.+)$/i;
 const UNKNOWN_CMD_RE = /^\s*(?:änder\w*|aender\w*|aendr\w*|entfern\w*|link\w*|falsch\w*|nein\w*|wrong\w*|chang\w*|remove\w*|unlock\w*|fertig\w*|done\w*|end\w*)(?:\s+\d+\s+.+|\s+\d+)$/i;
 // „öffnen“ ist kein Befehl mehr (M12). unlock und entsperren bleiben.
 const UNLOCK_RE = /^(?:unlock|entsperren)(?:\s+bitte)?[\s.!]*$/i;
+// Ersatz für einen vor dem Start verstorbenen Tipp in einer abgeschlossenen Liste.
+const ERSATZ_RE = /^ersatz\s+(?:(\d+)\s+)?(.+)$/i;
 // Zeilen, die nach Befehl oder Frage aussehen, aber keine gültige Form haben
 // ("entferne Keanu Reeves", "lösche 2", "meine liste", "was muss ich machen?").
 // Die werden nicht als Promi gespeichert.
-const COMMANDISH_RE = /^(?:entfern\w*|lösch\w*|loesch\w*|änder\w*|aender\w*|liste|meine liste|zeig\w*|link)(?:\s|$)|\?\s*$/i;
+const COMMANDISH_RE = /^(?:ersatz|entfern\w*|lösch\w*|loesch\w*|änder\w*|aender\w*|liste|meine liste|zeig\w*|link)(?:\s|$)|\?\s*$/i;
 const LINK_URL_RE = /^link\s+(\d+)\s+(\S+\.wikipedia\.org\/wiki\/\S+)$/i;
 const WRONG_RE = /^(?:falsch|nein|wrong|nicht richtig|falsche)\s*(?:\s*(\d+))?$/i;
 const WIKI_URL_RE = /^(?:https?:\/\/)?(?:en|de)\.wikipedia\.org\/wiki\/[^\s]+$/i;
@@ -583,6 +585,16 @@ function entryAlive(e) {
   const row =
     (e.qid && d.prepare("SELECT is_alive FROM celebs WHERE wikidata_id = ?").get(e.qid)) ||
     (e.wiki_norm && d.prepare("SELECT is_alive FROM celebs WHERE lower(wiki_url_norm) = lower(?)").get(e.wiki_norm)) ||
+    // Noch unbestätigte Celebs tragen QID/Link erst nach dem Review: über den
+    // Pick dieses Spielers und den Namen zuordnen.
+    d
+      .prepare(
+        `SELECT c.is_alive FROM pick_drafts dr
+         JOIN picks k ON k.player_id = dr.player_id AND k.season_id = dr.season_id
+         JOIN celebs c ON c.id = k.celeb_id
+         WHERE dr.id = ? AND (c.name = ? OR c.name = ?) LIMIT 1`
+      )
+      .get(e.draft_id, e.resolved_name || "", e.raw_name || "") ||
     null;
   return row ? Number(row.is_alive) : 1;
 }
@@ -711,6 +723,7 @@ function isCommandBody(body) {
   return (
     DONE_RE.test(body) ||
     UNLOCK_RE.test(body) ||
+    ERSATZ_RE.test(body) ||
     REMOVE_RE.test(body) ||
     CHANGE_RE.test(body) ||
     WRONG_RE.test(body) ||
@@ -869,6 +882,10 @@ async function handlePickBody(ctx, msg, season) {
 
   if (UNLOCK_RE.test(body)) {
     return consumeUnlock(ctx, msg, season);
+  }
+
+  if (ERSATZ_RE.test(body)) {
+    return consumeErsatz(ctx, msg, season, body);
   }
 
   if (DONE_RE.test(body)) {
@@ -1241,6 +1258,130 @@ async function consumeUnlock(ctx, msg, season) {
   } else {
     await reply(msg, "Entsperren fehlgeschlagen (" + res.error + ").");
   }
+  return true;
+}
+
+/**
+ * `ersatz [Nr] <Name oder Wikipedia-Link>`: tauscht einen vor dem Start
+ * verstorbenen Tipp in einer ABGESCHLOSSENEN Liste aus, ohne `unlock`.
+ * Die Liste bleibt abgeschlossen; scheitert die Suche, ändert sich nichts.
+ */
+async function consumeErsatz(ctx, msg, season, body) {
+  const m = body.match(ERSATZ_RE);
+  const num = m[1] ? Number(m[1]) : null;
+  const input = m[2].trim();
+  const player = db.getDb().prepare("SELECT * FROM players WHERE discord_user_id = ?").get(String(msg.author.id));
+  const draft = player && db.getDraftForPlayer(player.id, season.id);
+  if (!draft) {
+    await reply(msg, "Du hast noch keine Liste. Schick mir einfach Namen, einen pro Zeile.");
+    return true;
+  }
+  if (draft.status !== "finalized") {
+    await reply(msg, `Deine Liste ist noch offen — tausch direkt mit \`ändern <Nr> <Name>\`, dann \`fertig\`.`);
+    return true;
+  }
+  const entries = db.listDraftEntries(draft.id);
+  const dead = entries.map((e, k) => ({ e, n: k + 1 })).filter(({ e }) => e.link_status === "linked" && entryAlive(e) === 0);
+  let target = null;
+  if (num) {
+    target = dead.find((d) => d.n === num) || null;
+    if (!target) {
+      await reply(msg, `Nr. ${num} ist nicht vor dem Start gestorben. \`ersatz\` geht nur für Verstorbene — für andere Änderungen: \`unlock\`.`);
+      return true;
+    }
+  } else if (dead.length === 1) {
+    target = dead[0];
+  } else if (dead.length > 1) {
+    await reply(msg, `Mehrere Verstorbene auf deiner Liste (Nr. ${dead.map((d) => d.n).join(", ")}). Welche? \`ersatz <Nr> <Name>\``);
+    return true;
+  } else {
+    await reply(msg, "Auf deiner Liste ist niemand vor dem Start gestorben. Für andere Änderungen: `unlock`.");
+    return true;
+  }
+
+  // Erst die neue Person bestimmen — die Liste wird nur angefasst, wenn das klappt.
+  let proposal;
+  try {
+    if (WIKI_URL_RE.test(input)) {
+      proposal = await pageLookup.lookupUrl(ctx.config.userAgent, input, season.start_date, null);
+    } else {
+      proposal = await withWikiSlot(() => pageLookup.proposeWikiForName(ctx.config.userAgent, input, season.start_date, null));
+      if (Array.isArray(proposal?.candidates)) {
+        const alive = proposal.candidates.filter((c) => !deadIdentity(c));
+        if (alive.length === 1 && proposal.candidates.length > 1) {
+          const c0 = alive[0];
+          Object.assign(proposal, { wikiUrl: c0.url, wikiNorm: c0.norm, qid: c0.qid, proposedAge: c0.proposedAge, title: c0.title, deathDate: null, candidates: alive });
+        } else {
+          proposal.candidates = alive;
+        }
+      }
+    }
+  } catch (err) {
+    await reply(msg, lookupErrorSentence(err));
+    return true;
+  }
+  const { linkStatus } = classifyProposal(proposal || {});
+  if (!proposal || proposal.error || linkStatus === "unlinked") {
+    await reply(msg, `Zu **${showName(input)}** finde ich keinen Personenartikel. Schick \`ersatz ${target.n} <Wikipedia-Link>\`.`);
+    return true;
+  }
+  if (linkStatus === "ambiguous") {
+    const names = (proposal.candidates || []).slice(0, 4).map((c) => c.url).filter(Boolean);
+    await reply(
+      msg,
+      [`**${showName(input)}** gibt es mehrfach. Schick den Link des Richtigen: \`ersatz ${target.n} <Wikipedia-Link>\``, ...names.map((u) => `<${u}>`)].join("\n")
+    );
+    return true;
+  }
+  const deadNew = deadIdentity(proposal);
+  if (deadNew) {
+    await reply(msg, `**${showName(proposal.title || input)}** ist schon tot. Such dir jemand anderen aus.`);
+    return true;
+  }
+  const dupNo = duplicateEntryNumber(target.e.id, proposal.qid, proposal.wikiNorm);
+  if (dupNo) {
+    await reply(msg, `**${showName(proposal.title || input)}** steht schon als Nr. ${dupNo} auf deiner Liste.`);
+    return true;
+  }
+
+  // Tausch atomar: entsperren, Zeile ersetzen, wieder abschließen.
+  let res;
+  try {
+    res = db.getDb().transaction(() => {
+      db.unlockDraftForPlayer(player.id, season.id);
+      db.replaceDraftEntryName(target.e.id, input);
+      setLinked(target.e.id, {
+        wikiUrl: proposal.wikiUrl,
+        wikiNorm: proposal.wikiNorm,
+        qid: proposal.qid,
+        proposedAge: proposal.proposedAge,
+        linkStatus: "linked",
+        resolvedName: proposal.title || null,
+      });
+      let r = db.finalizeDraft(player.id, season.id);
+      if (r.blocked === "unlinked") r = db.finalizeDraft(player.id, season.id);
+      if (r.blocked) throw new Error("Abschluss blockiert");
+      return r;
+    })();
+  } catch (e) {
+    await reply(msg, "Der Tausch hat nicht geklappt, deine Liste ist unverändert.");
+    logError(ctx.client, ctx.config, e, { where: "pick ersatz", userId: msg.author.id }).catch(() => {});
+    return true;
+  }
+  await logEvent(ctx.client, ctx.config, {
+    kind: "pick-ersatz",
+    summary: `${showName(entryDisplayName(target.e))} → ${showName(proposal.title || input)} (Saison ${season.year})`,
+    userId: msg.author.id,
+  });
+  await reply(
+    msg,
+    `🔄 Nr. ${target.n}: ${showName(entryDisplayName(target.e))} → **${showName(proposal.title || input)}**. Deine Liste bleibt abgeschlossen (${res.added} Tipps).`
+  );
+  if (res.reviewIds?.length) {
+    const adminTarget = await resolveAdminTarget(ctx, {});
+    await queueCelebsForReview(ctx, res.reviewIds, adminTarget || null, { season });
+  }
+  await respondPick(ctx, msg.channel, msg.author.id, season);
   return true;
 }
 
@@ -1651,7 +1792,7 @@ async function warnAnnouncedPreStartDeaths(ctx) {
             content: [
               `⚠️ **${name}** war schneller als Saison **${season.year}**.`,
               `Gestorben vor dem Start (${r.celeb_died_at || "Todesdatum unklar"}). Dafür gibt es keine Punkte.`,
-              `Die Zeit des Todes naht — nur nicht für diese Zeile. \`unlock\`, Namen tauschen, wieder \`fertig\`. Geht bis **${start}**.`,
+              `Schick mir einen Ersatz: \`ersatz <Name>\` (oder \`ersatz <Wikipedia-Link>\`). Deine Liste bleibt dabei abgeschlossen. Geht bis **${start}**.`,
             ].join("\n"),
             ...mentionOpts(),
           });

@@ -1616,3 +1616,43 @@ test("DM: zweimal dieselbe Person wird erkannt, fertig zählt ehrlich", async ()
   void season;
   void b;
 });
+
+test("DM: ersatz tauscht einen vor dem Start Verstorbenen, die Liste bleibt abgeschlossen", async () => {
+  const { season, draft } = newPlayer("ersatzU");
+  const d = db.getDb();
+  db.addDraftNames(draft.id, ["Dead Star", "Alive Star", "Third Star"]);
+  const es = db.listDraftEntries(draft.id);
+  const ids = ["QDEAD1", "QALIVE1", "QTHIRD1"];
+  es.forEach((e, i) =>
+    db.setDraftEntryLinked(e.id, { wikiUrl: `https://en.wikipedia.org/wiki/${ids[i]}`, wikiNorm: `en:${ids[i].toLowerCase()}`, qid: ids[i], linkStatus: "linked" })
+  );
+  const pid = d.prepare("SELECT id FROM players WHERE discord_user_id='ersatzU'").get().id;
+  let r = db.finalizeDraft(pid, season.id);
+  assert.ok(!r.blocked, JSON.stringify(r));
+  d.prepare("UPDATE celebs SET is_alive = 0, died_at = '2026-12-24' WHERE name = 'Dead Star'").run();
+
+  const { ctx, msg } = fakeCtx("ersatzU", "ersatzU");
+  const orig = pageLookup.proposeWikiForName;
+  pageLookup.proposeWikiForName = async () => ({ wikiUrl: "https://en.wikipedia.org/wiki/New_Star", wikiNorm: "en:new_star", qid: "QNEW1", proposedAge: 60, title: "New Star", candidates: [] });
+  try {
+    await sendPick(ctx, msg, "ersatz New Star");
+    await settle();
+  } finally {
+    pageLookup.proposeWikiForName = orig;
+  }
+  assert.strictEqual(db.getDraftForPlayer(pid, season.id).status, "finalized");
+  const names = db.listDraftEntries(draft.id).map((e) => e.qid);
+  assert.deepStrictEqual(names, ["QNEW1", "QALIVE1", "QTHIRD1"]);
+  const picks = d.prepare("SELECT c.name FROM picks k JOIN celebs c ON c.id = k.celeb_id WHERE k.player_id = ? AND k.season_id = ?").all(pid, season.id).map((x) => x.name).sort();
+  assert.deepStrictEqual(picks, ["Alive Star", "New Star", "Third Star"]);
+  assert.match(allText(msg.channel), /bleibt abgeschlossen/);
+});
+
+test("DM: ersatz ohne Verstorbene ändert nichts", async () => {
+  const { draft } = newPlayer("ersatzNo");
+  db.addDraftNames(draft.id, ["Fine Star"]);
+  const { ctx, msg } = fakeCtx("ersatzNo", "ersatzNo");
+  await sendPick(ctx, msg, "ersatz Someone");
+  await settle();
+  assert.strictEqual(db.listDraftEntries(draft.id)[0].raw_name, "Fine Star");
+});
