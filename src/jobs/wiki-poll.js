@@ -711,14 +711,9 @@ async function resolveBriefs(entries, config) {
   });
 }
 
-async function bumpPresenceOnce(client, config, posted) {
-  if (posted > 0 && typeof presence.readDayCount === "function") {
-    const before = presence.readDayCount(db, config.tz);
-    db.setMeta(
-      "alldeaths_day_count",
-      JSON.stringify({ date: before.date, count: before.count + posted })
-    );
-  }
+async function bumpPresenceOnce(client, config, _posted) {
+  // Gezählt wird schon pro Karte in announce.js (recordAllDeathAnnounce);
+  // hier nur den Status auffrischen — sonst zählt jede Karte doppelt.
   if (typeof presence.refreshPresence === "function") {
     await presence.refreshPresence(client, config, db);
   }

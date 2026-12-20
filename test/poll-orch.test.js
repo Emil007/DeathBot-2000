@@ -606,6 +606,10 @@ describe("poll orchestration", { concurrency: false }, () => {
     };
     announce.announceAllDeath = async () => {
       order.push("send");
+      // wie das echte announceAllDeath: zählt die Karte selbst (ohne Presence-Call)
+      const pres = require("../src/discord/presence");
+      const cur = pres.readDayCount(db, config.tz);
+      db.setMeta("alldeaths_day_count", JSON.stringify({ date: cur.date, count: cur.count + 1 }));
       active++;
       maxActive = Math.max(maxActive, active);
       await new Promise((r) => setTimeout(r, 10));
