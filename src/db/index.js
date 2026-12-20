@@ -1891,6 +1891,32 @@ function listScoreboard() {
     .all();
 }
 
+/**
+ * Rangliste einer Saison. Archiviert: Endstand aus season_point_snapshots.
+ * Dazu Picks und Treffer (death_awards) dieser Saison.
+ */
+function listSeasonScoreboard(seasonId) {
+  return db
+    .prepare(
+      `SELECT p.*, sn.total AS total,
+         (SELECT COUNT(*) FROM picks k WHERE k.player_id = p.id AND k.season_id = ?) AS pickCount,
+         (SELECT COUNT(*) FROM death_awards a WHERE a.player_id = p.id AND a.season_id = ?) AS hits
+       FROM season_point_snapshots sn
+       JOIN players p ON p.id = sn.player_id
+       WHERE sn.season_id = ?
+       ORDER BY sn.total DESC, p.id ASC`
+    )
+    .all(seasonId, seasonId, seasonId);
+}
+
+/** Treffer je Spieler in der aktiven Saison (für /scores). */
+function hitsInSeason(seasonId) {
+  const rows = db
+    .prepare("SELECT player_id, COUNT(*) AS n FROM death_awards WHERE season_id = ? GROUP BY player_id")
+    .all(seasonId);
+  return new Map(rows.map((r) => [r.player_id, r.n]));
+}
+
 function listScores() {
   return listScoreboard().filter((p) => p.pickCount > 0);
 }
@@ -2613,6 +2639,8 @@ module.exports = {
   addPoints,
   setPoints,
   playerTotal,
+  listSeasonScoreboard,
+  hitsInSeason,
   snapshotTotal,
   listScoreboard,
   listScores,

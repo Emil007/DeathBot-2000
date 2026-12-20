@@ -62,9 +62,6 @@ function asDate(instant) {
   return new Date(s);
 }
 
-function safeTextApi() {
-  return require("../discord/safe-text");
-}
 
 function getWithWikiSlot() {
   return require("../wiki/gate").withWikiSlot;

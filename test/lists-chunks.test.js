@@ -402,7 +402,7 @@ describe("M15 lists and chunks", { concurrency: false }, () => {
       await players.run(ctx, [], playersView.msg);
       assert.strictEqual(totals, 0, "scoreboard must not call playerTotal per row");
       assert.match(board.text(), /📊 \*\*Rangliste\*\* — wer richtig gelegen hat/);
-      assert.match(board.text(), new RegExp(`<@${SNOW}> — \\*\\*15\\*\\* Punkte \\(1 Picks\\)`));
+      assert.match(board.text(), new RegExp(`<@${SNOW}> — \\*\\*15\\*\\* Punkte \\(0 Treffer, 1 Picks\\)`));
       assert.doesNotMatch(board.text(), new RegExp(SNOW_B));
       assert.match(playersView.text(), /\*\*Zoe everyone\*\*/);
       assert.match(playersView.text(), /15 Punkte/);
@@ -432,7 +432,7 @@ describe("M15 lists and chunks", { concurrency: false }, () => {
       const fromStub = capture(AUTHOR);
       await scores.run(ctx, [], fromStub.msg);
       assert.strictEqual(calls, 1);
-      assert.match(fromStub.text(), /<@100000000000000077> — \*\*42\*\* Punkte \(3 Picks\)/);
+      assert.match(fromStub.text(), /<@100000000000000077> — \*\*42\*\* Punkte \(0 Treffer, 3 Picks\)/);
       const stubPlayers = capture(AUTHOR);
       await players.run(ctx, [], stubPlayers.msg);
       assert.strictEqual(calls, 2);
@@ -482,7 +482,7 @@ describe("M15 lists and chunks", { concurrency: false }, () => {
   });
 
   test("slash descriptions T26", () => {
-    assert.strictEqual(scores.description, "Rangliste: wer richtig gelegen hat");
+    assert.strictEqual(scores.description, "Rangliste: wer richtig gelegen hat (optional ein früheres Jahr)");
     assert.strictEqual(liste.description, "Namenliste, deine oder die eines anderen");
     assert.strictEqual(players.description, "Alle Spieler und ihre Punkte");
   });
@@ -521,3 +521,4 @@ describe("M15 lists and chunks", { concurrency: false }, () => {
     assert.strictEqual(liste.sanitizeDisplayName(long).length <= 80, true);
   });
 });
+
