@@ -726,39 +726,20 @@ async function bumpPresenceOnce(client, config, _posted) {
  */
 async function replayUnannounced(client, config) {
   if (typeof db.listUnannouncedDeaths !== "function") return 0;
-  if (typeof db.markDeathAnnounced !== "function") return 0;
   if (guildUnavailable(client)) {
     console.error("[poll] Discord guild unavailable — unannounced deaths deferred");
     return 0;
   }
-  const channelId = db.resolveDeathpoolChannel(config);
-  if (!channelId || !client?.channels?.fetch) return 0;
-  const channel = await client.channels.fetch(channelId).catch(() => null);
-  if (!channel?.isTextBased?.()) return 0;
-  let rows = [];
+  if (!(db.listUnannouncedDeaths() || []).length) return 0;
+  // Volle Treffer-Karte (Spieler, Punkte, ggf. "Nachtrag für Saison X")
+  // statt des früheren Einzeilers "Deathpool-Treffer — Name".
   try {
-    rows = db.listUnannouncedDeaths() || [];
+    const r = await require("../discord/announce").replayUnannounced(client, config);
+    return r?.sent || 0;
   } catch (e) {
-    console.error("[poll] listUnannouncedDeaths failed", e.message);
+    console.error("[poll] replay unannounced", e.message);
     return 0;
   }
-  const { mentionOpts, sanitizeDisplayName } = safeTextApi();
-  let n = 0;
-  for (const celeb of rows) {
-    if (!celeb?.id) continue;
-    try {
-      const name = sanitizeDisplayName(celeb.name);
-      await channel.send({
-        content: `**Deathpool-Treffer** — ${name}`,
-        ...mentionOpts(),
-      });
-      db.markDeathAnnounced(celeb.id);
-      n++;
-    } catch (e) {
-      console.error("[poll] replay unannounced", celeb.name, e.message);
-    }
-  }
-  return n;
 }
 
 /**

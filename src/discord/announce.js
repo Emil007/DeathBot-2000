@@ -369,37 +369,49 @@ async function processDeathpoolHit(
 
 function cardModelFromCeleb(celeb) {
   const season = db.getActiveSeason();
-  const winners = db.getWinnersForCeleb(celeb.id, season.id);
-  const awardRows = db
+  // Alle Awards dieses Promis, auch aus einer schon archivierten Saison
+  // (Tod am 31.12., Karte erst nach dem Wechsel nachgereicht).
+  const rows = db
     .getDb()
     .prepare(
-      `SELECT player_id, points FROM death_awards
-       WHERE celeb_id = ? AND (season_id = ? OR season_id IS NULL)`
+      `SELECT a.player_id, a.points, a.season_id, s.year, s.active
+       FROM death_awards a LEFT JOIN seasons s ON s.id = a.season_id
+       WHERE a.celeb_id = ?
+       ORDER BY a.points DESC`
     )
-    .all(celeb.id, season.id);
-  const pointsByPlayer = new Map(awardRows.map((row) => [row.player_id, row.points]));
-  const awards = winners.map((player) => ({
-    player,
-    points: pointsByPlayer.has(player.id) ? pointsByPlayer.get(player.id) : 0,
-    total: db.playerTotal(player.id),
-  }));
+    .all(celeb.id);
+  const archived = rows.find((r) => r.season_id != null && !r.active);
+  const scoredSeason = archived
+    ? db.getDb().prepare("SELECT * FROM seasons WHERE id = ?").get(archived.season_id)
+    : null;
+  const awards = rows
+    .map((r) => {
+      const player = db.getDb().prepare("SELECT * FROM players WHERE id = ?").get(r.player_id);
+      if (!player) return null;
+      const isArchived = r.season_id != null && !r.active;
+      return {
+        player,
+        points: r.points,
+        total: isArchived ? db.snapshotTotal(r.season_id, player.id) : db.playerTotal(player.id),
+        ...(isArchived ? { seasonYear: r.year } : {}),
+      };
+    })
+    .filter(Boolean);
   let age = celeb.age_at_pick;
-  if (awards.length) {
+  if (rows.length) {
     const pick = db
       .getDb()
-      .prepare(
-        "SELECT age_at_pick FROM picks WHERE celeb_id = ? AND player_id = ? AND season_id = ?"
-      )
-      .get(celeb.id, awards[0].player.id, season.id);
+      .prepare("SELECT age_at_pick FROM picks WHERE celeb_id = ? AND player_id = ? AND season_id = ?")
+      .get(celeb.id, rows[0].player_id, rows[0].season_id ?? season.id);
     age = pick?.age_at_pick ?? celeb.age_at_pick;
   }
-  const score = awards.length ? awards[0].points : age != null ? db.scoreForAge(age) : 0;
   return {
     awards,
-    score: awards.length ? score : 0,
+    score: awards.length ? awards[0].points : 0,
     age,
     diedAt: celeb.died_at,
     wikiAge: null,
+    scoredSeason,
     entry: {
       url: celeb.death_list_url || celeb.wiki_url || null,
       lang: "en",
@@ -424,6 +436,11 @@ async function replayUnannounced(client, config) {
     if (!celeb?.id) continue;
     try {
       const model = cardModelFromCeleb(celeb);
+      // Niemand hatte ihn: keine Treffer-Karte, nur abhaken (wie beim Live-Poll).
+      if (!model.awards.length && !pickedInOpenSeasons(celeb.id)) {
+        callDbFn("markDeathAnnounced", celeb.id);
+        continue;
+      }
       await deliverDeathpoolCard(client, config, { celeb, ...model });
       callDbFn("markDeathAnnounced", celeb.id);
       sent++;

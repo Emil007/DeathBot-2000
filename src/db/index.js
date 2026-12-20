@@ -2613,6 +2613,7 @@ module.exports = {
   addPoints,
   setPoints,
   playerTotal,
+  snapshotTotal,
   listScoreboard,
   listScores,
   getPlayerPicks,

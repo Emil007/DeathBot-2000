@@ -282,6 +282,13 @@ test("replayUnannounced does not call applyDeath and stamps only after send", as
   db.markDeathAnnounced = (id) => {
     marks.push({ id, attempts, sent: sent.length });
   };
+  // Ohne Tipp gibt es keine Treffer-Karte: beide Promis sind getippt.
+  const d = db.getDb();
+  const pl = db.upsertPlayer({ displayName: "Replay P", discordUserId: "replay-p" });
+  for (const [id, name] of [[91001, "Replay A"], [91002, "Replay B"]]) {
+    d.prepare("INSERT OR IGNORE INTO celebs (id, name, name_key, is_alive, wiki_confirmed) VALUES (?, ?, ?, 0, 1)").run(id, name, name.toLowerCase());
+    d.prepare("INSERT OR IGNORE INTO picks (player_id, celeb_id, season_id) VALUES (?, ?, ?)").run(pl.id, id, db.getActiveSeason().id);
+  }
   try {
     const summary = await replayUnannounced(clientFor(channel), config);
     assert.strictEqual(applies, 0, "replay must not call applyDeath");
@@ -745,4 +752,32 @@ test("/resurrect success follows the retraction send; a failed send names the ne
     else delete db.markRetractionAnnounced;
   }
   assert.ok(again.id);
+});
+
+test("Nachgereichte Karte: volle Treffer-Karte mit Spieler, Punkten und Nachtrag der alten Saison", async () => {
+  const d = db.getDb();
+  const active = db.getActiveSeason();
+  const oldId = d
+    .prepare("INSERT INTO seasons (year, start_date, active, live, phase) VALUES (?, ?, 0, 1, 'archived')")
+    .run(active.year - 1, `${active.year - 1}-01-01`).lastInsertRowid;
+  const pl = db.upsertPlayer({ displayName: "Nachtrag Nina", discordUserId: "nachtrag-n" });
+  const cid = d
+    .prepare("INSERT INTO celebs (name, name_key, is_alive, wiki_confirmed, age_at_pick, died_at) VALUES ('Late Legend', 'late legend', 0, 1, 70, ?)")
+    .run(`${active.year - 1}-12-31`).lastInsertRowid;
+  d.prepare("INSERT INTO picks (player_id, celeb_id, season_id, age_at_pick) VALUES (?, ?, ?, 70)").run(pl.id, cid, oldId);
+  d.prepare("INSERT INTO death_awards (celeb_id, player_id, points, awarded_at, season_id) VALUES (?, ?, 30, datetime('now'), ?)").run(cid, pl.id, oldId);
+  d.prepare("INSERT INTO season_point_snapshots (season_id, player_id, total) VALUES (?, ?, 130)").run(oldId, pl.id);
+  const sent = [];
+  const origList = db.listUnannouncedDeaths;
+  db.listUnannouncedDeaths = () => [d.prepare("SELECT * FROM celebs WHERE id = ?").get(cid)];
+  try {
+    const r = await replayUnannounced(clientFor(textChannel(sent)), config);
+    assert.strictEqual(r.sent, 1);
+    const text = JSON.stringify(sent[0]);
+    assert.match(text, /Nachtrag Nina/);
+    assert.match(text, /\+30/);
+    assert.match(text, new RegExp(`Nachtrag für Saison ${active.year - 1}`));
+  } finally {
+    db.listUnannouncedDeaths = origList;
+  }
 });
