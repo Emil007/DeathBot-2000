@@ -49,6 +49,22 @@ function entryDeathDateIso(entry) {
   return parseCalendarDate(iso);
 }
 
+/**
+ * Zeile ohne Tag, aber mit Monat/Jahr (z.B. "Verstorben im Dezember" auf der
+ * Januarseite): liegt der Monat vor dem Erkennungsmonat, den Monatsletzten
+ * nehmen — nicht den Erkennungstag, der im neuen Jahr in die falsche Saison fiele.
+ */
+function monthEndFallback(entry, today) {
+  if (!entry || entry.day != null || entry.month == null || entry.year == null) return null;
+  const y = Number(entry.year);
+  const m = Number(entry.month) + 1;
+  if (!Number.isInteger(y) || !Number.isInteger(m) || m < 1 || m > 12) return null;
+  const ym = `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}`;
+  if (!today || ym >= String(today).slice(0, 7)) return null;
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return parseCalendarDate(`${ym}-${String(last).padStart(2, "0")}`);
+}
+
 function detectionDay(config) {
   const tz = config?.tz || "Europe/Vienna";
   try {
@@ -311,7 +327,8 @@ async function processDeathpoolHit(
   { announce = true, confirmed = false, source = "wiki", allowExcluded = false } = {}
 ) {
   const fresh = readCeleb(celeb?.id) || celeb;
-  const diedAt = entryDeathDateIso(entry) || detectionDay(config);
+  const today = detectionDay(config);
+  const diedAt = entryDeathDateIso(entry) || monthEndFallback(entry, today) || today;
   if (Number(fresh?.is_alive) !== 1) {
     return {
       celeb: fresh,

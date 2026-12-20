@@ -1,7 +1,7 @@
 const axios = require("axios");
 const cheerio = require("cheerio");
 const { wikiPathFromHref, scrapeCalendar } = require("./scraper-en");
-const { redLinkPath } = require("./entry-id");
+const { redLinkPath, personEntryId } = require("./entry-id");
 
 const MONTHS = [
   "Januar", "Februar", "März", "April", "Mai", "Juni",
@@ -40,9 +40,11 @@ function extractFromLists($, lang, listUrl) {
     if ($el.parents("#toc, .navbox, .reflist, .references").length > 0) return;
 
     let wikiPath = null;
+    let linkText = "";
     $el.find("a").each((__, a) => {
       if (wikiPath) return;
       wikiPath = wikiPathFromHref($(a).attr("href"), lang);
+      if (wikiPath) linkText = $(a).text().trim();
     });
     if (!wikiPath) return;
     if (/^\/wiki\/Nekrolog/i.test(wikiPath)) return;
@@ -57,8 +59,13 @@ function extractFromLists($, lang, listUrl) {
     // Drop CSS/markup fragments leaked into list items
     if (/(color:inherit|\{[^}]{2,}\}|^\.[a-z-]+\s*\{|^#\w+\s*\{)/i.test(text)) return;
 
-    const id = `${lang}:${wikiPath}`;
-    if (seen.has(id)) return;
+    // Der Link ist nur dann die Person, wenn die Zeile mit ihm beginnt.
+    // "Erika Musterfrau, 79, Ehefrau von [[Ralph Siegel]]" → Namens-ID, sonst
+    // würde die Zeile als Tod von Ralph Siegel zählen.
+    const ownLink = linkText && text.startsWith(linkText);
+    const nameId = personEntryId({ lang, personName: text.split(",")[0], nameLink: null, blueLinkPath: () => null });
+    const id = ownLink ? `${lang}:${wikiPath}` : nameId;
+    if (!id || seen.has(id)) return;
     seen.add(id);
     entries.push({
       id,
@@ -185,8 +192,16 @@ const MONTHS_DE_IDX = [
 /** Parse "8. Oktober" (optionally "8. Oktober 2026") into {day,month[,year]}. */
 function parseDeDate(tag) {
   if (!tag) return null;
-  const m = String(tag).match(/(\d{1,2})\s*\.\s*([A-Za-zäöüÄÖÜ]+)\s*(\d{4})?/);
-  if (!m) return null;
+  // "29. November", auch Tippfehler "29, November"
+  const m = String(tag).match(/(\d{1,2})\s*[.,]\s*([A-Za-zäöüÄÖÜ]+)\s*(\d{4})?/);
+  if (!m) {
+    // Nur ein Monat ("Verstorben im Dezember", "Anfang Juni"): Monat ohne Tag,
+    // damit ein Dezember-Tod auf der Januarseite ins Vorjahr fällt.
+    const words = String(tag).match(/[A-Za-zäöüÄÖÜ]+/g) || [];
+    const month = words.map((w) => MONTHS_DE_IDX.indexOf(w)).find((i) => i !== -1);
+    const year = String(tag).match(/\b(\d{4})\b/);
+    return month != null ? { month, ...(year ? { year: parseInt(year[1], 10) } : {}) } : null;
+  }
   const month = MONTHS_DE_IDX.indexOf(m[2]);
   if (month === -1) return null;
   const day = parseInt(m[1], 10);
@@ -316,4 +331,4 @@ async function scrapeDe(userAgent, opts = {}) {
   };
 }
 
-module.exports = { scrapeDe, extractFromTables, monthFlagsFromUrl, applyUrlDateFlags };
+module.exports = { scrapeDe, extractFromTables, extractFromLists, monthFlagsFromUrl, applyUrlDateFlags };

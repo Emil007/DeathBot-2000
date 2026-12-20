@@ -171,7 +171,12 @@ function interpretCategories(page, meta) {
   });
   for (const c of cats) {
     const hit = deathCategoryTitle(c);
-    if (hit) return { ...meta, dead: true, category: hit };
+    if (!hit) continue;
+    // Todes- UND Lebend-Kategorie gleichzeitig: typischer Vandalismus (nur
+    // "2026 deaths" ergänzt). Nicht buchen; ein echter Tod kommt über die
+    // Listen oder beim nächsten Poll, sobald "Living people" entfernt ist.
+    if (living) return { ...meta, dead: false, via: "api-conflict", category: hit };
+    return { ...meta, dead: true, category: hit };
   }
   if (living) return { ...meta, dead: false, via: "api-living" };
   return { ...meta, dead: false, via: "api" };
@@ -679,4 +684,5 @@ module.exports = {
   pageHasDeathCategory,
   parseDeathYear,
   isDeathValidForSeason,
+  interpretCategories,
 };

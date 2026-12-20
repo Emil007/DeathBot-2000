@@ -64,7 +64,10 @@ function foldKey(name) {
 function wikiUrlPathKey(url) {
   if (!url) return "";
   try {
-    const storedPath = new URL(url).pathname.replace(/^\/wiki\//, "").replace(/_/g, " ").toLowerCase();
+    // Dekodieren: gespeichert ist "M%C3%BCller", die Listenzeile liefert "Müller".
+    const storedPath = safeDecode(new URL(url).pathname.replace(/^\/wiki\//, ""))
+      .replace(/_/g, " ")
+      .toLowerCase();
     return foldKey(storedPath);
   } catch {
     return "";
@@ -83,7 +86,7 @@ function entryTitleKey(entry) {
   const id = String(entry.id || "");
   const personPath = /^[a-z]{2}:(\/wiki\/.+)$/.exec(id);
   if (personPath) return foldKey(safeDecode(titleFromPathRaw(personPath[1])).toLowerCase());
-  if (/^[a-z]{2}:name:/.test(id)) {
+  if (/^[a-z]{2}:(?:name|red):/.test(id)) {
     const name = String(entry.text || "").split(",")[0].replace(/\s*\[[a-z]{2,3}\]\s*$/i, "");
     return foldKey(name);
   }
@@ -98,7 +101,7 @@ function personTitle(entry) {
   const id = String(entry?.id || "");
   const personPath = /^[a-z]{2}:(\/wiki\/.+)$/.exec(id);
   if (personPath) return safeDecode(titleFromPathRaw(personPath[1]));
-  if (/^[a-z]{2}:name:/.test(id)) return String(entry.text || "").split(",")[0];
+  if (/^[a-z]{2}:(?:name|red):/.test(id)) return String(entry.text || "").split(",")[0];
   return titleFromWikiPath(entry?.wikiPath);
 }
 

@@ -46,9 +46,8 @@ function wikiPathFromHref(href, lang = "en") {
     try {
       const u = new URL(raw);
       if (!u.hostname.endsWith(".wikipedia.org")) return null;
-      if (lang && !u.hostname.startsWith(`${lang}.`)) {
-        // allow any language host when lang not enforced
-      }
+      // Fremde Sprach-Hosts (Interwiki "[fr]") werden hier noch akzeptiert;
+      // extractEntriesFromHtml behandelt sie als "kein eigener Artikel".
       if (!u.pathname.startsWith("/wiki/")) return null;
       path = u.pathname.split("#")[0];
     } catch {
@@ -128,6 +127,21 @@ function extractEntriesFromHtml(html, lang, listUrl) {
     // div-col / footer navboxes — those must not be treated as deaths).
     if (!wikiPath || isListPagePath(wikiPath)) return;
 
+    // Interwiki-Link ("Jean Dupont [fr]"): kein Artikel in dieser Sprache.
+    // Die URL zeigt auf den fremden Artikel, die ID hängt am Namen — sonst
+    // entstünde eine en.wikipedia-URL, die es nicht gibt, und eine ID, die
+    // wechselt, sobald der EN-Artikel angelegt wird (Doppelposts).
+    let foreignUrl = null;
+    $el.find("a").each((__, a) => {
+      const href = String($(a).attr("href") || "");
+      const m = /^(?:https?:)?\/\/([a-z-]+)\.(?:m\.)?wikipedia\.org(\/wiki\/[^#?]+)/i.exec(href);
+      if (!m) return true;
+      if (wikiPathFromHref(href, lang) === wikiPath && m[1].toLowerCase() !== lang) {
+        foreignUrl = `https://${m[1].toLowerCase()}.wikipedia.org${m[2]}`;
+      }
+      return false;
+    });
+
     const text = $el.text().replace(/\[\d+\]/g, "").trim();
     if (text.length < 5) return;
     // Skip legend / instruction lines
@@ -135,16 +149,19 @@ function extractEntriesFromHtml(html, lang, listUrl) {
     // Skip navigation / list-article text (robust against future nav formats)
     if (isNavText(text)) return;
 
+    // Gruppenzeilen ("Victims of the … collision:" mit Unterliste) sind keine
+    // Person — die Opfer stehen in der Unterliste und kommen einzeln.
+    if ($el.children("ul").length > 0) return;
+
     // ID hängt an der Person, nicht am ersten blauen Link (siehe entry-id.js).
-    // Gruppenzeilen ("Notable deaths in …:" mit Unterliste) behalten die alte Form.
     const legacyId = `${lang}:${wikiPath}`;
     let id = legacyId;
-    if ($el.children("ul").length === 0) {
+    {
       const personName = personNameFromText(text);
       const $first = $el.find("a").first();
       const firstText = $first.text().trim();
       const nameLink =
-        $first.length && firstText && text.startsWith(firstText)
+        !foreignUrl && $first.length && firstText && text.startsWith(firstText)
           ? { href: $first.attr("href"), red: isRedLink($first), text: firstText }
           : null;
       id =
@@ -161,7 +178,9 @@ function extractEntriesFromHtml(html, lang, listUrl) {
     // Day of death: the month page groups entries under a numeric day heading
     // (H3). Read the closest preceding day heading so the all-deaths card can
     // show the date instead of an empty/uneven entry.
-    const $ul = $el.closest("ul");
+    // Äußerste Liste nehmen: Unterlisten (Opfer einer Gruppenzeile) erben so
+    // den Tag der Elternzeile.
+    const $ul = $el.parents("ul").last();
     let day = null;
     const $prev = $ul.prev();
     if ($prev.is("h3")) {
@@ -171,9 +190,11 @@ function extractEntriesFromHtml(html, lang, listUrl) {
       day = parseDayId($h3.attr("id"));
     }
     if (day == null) {
-      // fallback: any preceding heading in this month section
-      const $h = $ul.prevAll("div.mw-heading3 h3, h3").first();
-      day = parseDayId($h.attr("id"));
+      // Fallback: letzte Tages-Überschrift davor (auch nach Bildern oder
+      // einer zweiten Liste im selben Tagesabschnitt). Die Überschrift steckt
+      // in einem div.mw-heading3, das selbst kein h3 ist.
+      const $h = $ul.prevAll("div.mw-heading3, h3").first();
+      day = parseDayId(($h.is("h3") ? $h : $h.find("h3").first()).attr("id"));
     }
 
     entries.push({
@@ -181,8 +202,9 @@ function extractEntriesFromHtml(html, lang, listUrl) {
       ...(legacyId !== id ? { legacyId } : {}),
       wikiPath,
       text,
-      url: `https://${lang}.wikipedia.org${wikiPath}`,
+      url: foreignUrl || `https://${lang}.wikipedia.org${wikiPath}`,
       lang,
+      ...(foreignUrl ? { foreign: true } : {}),
       ...(redName ? { redName: true } : {}),
       ...(listUrl ? { listUrl } : {}),
       ...(day != null ? { day } : {}),

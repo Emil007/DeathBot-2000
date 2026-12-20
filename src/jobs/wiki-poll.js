@@ -528,7 +528,8 @@ async function processRetractions(client, config, poolEntries, categoryByCeleb, 
 
 function mergeHits(categoryHits, listHits) {
   const byId = new Map();
-  for (const h of [...categoryHits, ...listHits]) {
+  // Listentreffer zuerst: sie haben das echte Todesdatum, die Kategorie nur das Jahr.
+  for (const h of [...listHits, ...categoryHits]) {
     if (h?.celeb && !byId.has(h.celeb.id)) byId.set(h.celeb.id, h);
   }
   return [...byId.values()];
@@ -551,7 +552,7 @@ function celebsForCategoryScan() {
   return [...map.values()];
 }
 
-function categoryEntry(celeb, result) {
+function categoryEntry(celeb, result, tz = null) {
   const url = result.url || celeb.wiki_url || celeb.wiki_url_de || null;
   let year = null;
   if (result.category && typeof categoryDeath.parseDeathYear === "function") {
@@ -571,9 +572,13 @@ function categoryEntry(celeb, result) {
     text: `${celeb.name} (${result.category || "death category"})`,
     url,
     lang: result.lang || (url && /de\.wikipedia/i.test(url) ? "de" : "en"),
-    year: year ?? null,
-    month: year != null ? 0 : null,
-    day: year != null ? 1 : null,
+    // Nur das Jahr ist bekannt. Ist es das laufende Jahr, kein Datum setzen
+    // (dann gilt der Erkennungstag) — sonst stünde überall der 1.1.
+    // Ein anderes Jahr (Vorjahr am Jahreswechsel) bleibt beim 1.1. dieses
+    // Jahres, damit die Saison stimmt.
+    ...(year != null && !(tz && year === Number(timeApi().calendarDate(new Date(), tz).slice(0, 4)))
+      ? { year, month: 0, day: 1 }
+      : { year: null, month: null, day: null }),
   };
 }
 
@@ -633,7 +638,7 @@ function idIn(set, id) {
   return false;
 }
 
-function splitCategoryResults(results, autoIds, announcedIds, celebById) {
+function splitCategoryResults(results, autoIds, announcedIds, celebById, tz = null) {
   const byCeleb = new Map();
   const autoHits = [];
   const announcedHits = [];
@@ -647,7 +652,7 @@ function splitCategoryResults(results, autoIds, announcedIds, celebById) {
     if (!celeb || Number(celeb.is_alive) !== 1) continue;
     const hit = {
       celeb,
-      entry: categoryEntry(celeb, r),
+      entry: categoryEntry(celeb, r, tz),
       age: celeb.age_at_pick ?? null,
       via: "category",
     };
@@ -1072,7 +1077,8 @@ async function runWikiPollInner(client, config, { mode = "live" } = {}) {
     categoryResults,
     autoIds,
     announcedIds,
-    celebById
+    celebById,
+    config.tz
   );
   const autoList = listHitsFor(
     db.getAliveCelebsForAuto(),
@@ -1246,6 +1252,16 @@ function startWikiPoller(client, config) {
   // was down — silently swallowing them as "already announced" and losing real
   // posts. tick() without an argument already branches on db.isLive(), so a
   // live restart now drains new deaths through a normal live poll instead.
+  // DE-Artikel für die Nekrolog-Listen nachtragen (Wikidata-Sitelinks).
+  const fillDeLinks = () =>
+    require("../wiki/sitelinks")
+      .fillMissingDeLinks(config)
+      .then((r) => {
+        if (r.filled) console.log(`[sitelinks] DE-Link nachgetragen: ${r.filled}/${r.checked}`);
+      })
+      .catch((e) => console.warn("[sitelinks]", e.message));
+  setTimeout(fillDeLinks, 2 * 60 * 1000).unref?.();
+
   tick().finally(() => {
     const ms = config.wikiPollerMinutes * 60 * 1000;
     setInterval(() => tick(), ms);
@@ -1261,7 +1277,7 @@ function startWikiPoller(client, config) {
         return;
       }
       console.log(new Date().toISOString(), "[nightly] full-year scrape starting");
-      tick("nightly");
+      fillDeLinks().finally(() => tick("nightly"));
     },
     { timezone: config.tz }
   );
