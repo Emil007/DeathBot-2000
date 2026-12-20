@@ -12,7 +12,7 @@ const {
   StringSelectMenuOptionBuilder,
 } = require("discord.js");
 const db = require("../db");
-const { parsePickList, isSmallTalkLine } = require("./pick-parse");
+const { parsePickList, isSmallTalkLine, nameKey } = require("./pick-parse");
 const membership = require("./membership");
 // pageLookup als MODUL referenzieren statt die Funktionen beim Load zu
 // destrukturieren — Aufrufe gehen durch das Modul-Objekt, sodass Tests die
@@ -22,12 +22,16 @@ const { queueCelebsForReview } = require("./celeb-review");
 const { resolveAdminTarget } = require("./admin-notify");
 const { logEvent, logError } = require("./log");
 
-const DONE_RE = /^(fertig|done|end|liste fertig)$/i;
+const DONE_RE = /^(?:ich bin\s+)?(?:fertig|done|end|liste fertig)[\s.!]*$/i;
 const REMOVE_RE = /^entfern\w*\s+([\d\s,;]+)$/i;
 const CHANGE_RE = /^(?:änder\w*|aender\w*|change)\s+(\d+)\s+(.+)$/i;
 const UNKNOWN_CMD_RE = /^\s*(?:änder\w*|aender\w*|aendr\w*|entfern\w*|link\w*|falsch\w*|nein\w*|wrong\w*|chang\w*|remove\w*|unlock\w*|fertig\w*|done\w*|end\w*)(?:\s+\d+\s+.+|\s+\d+)$/i;
 // „öffnen“ ist kein Befehl mehr (M12). unlock und entsperren bleiben.
-const UNLOCK_RE = /^(unlock|entsperren)$/i;
+const UNLOCK_RE = /^(?:unlock|entsperren)(?:\s+bitte)?[\s.!]*$/i;
+// Zeilen, die nach Befehl oder Frage aussehen, aber keine gültige Form haben
+// ("entferne Keanu Reeves", "lösche 2", "meine liste", "was muss ich machen?").
+// Die werden nicht als Promi gespeichert.
+const COMMANDISH_RE = /^(?:entfern\w*|lösch\w*|loesch\w*|änder\w*|aender\w*|liste|meine liste|zeig\w*|link)(?:\s|$)|\?\s*$/i;
 const LINK_URL_RE = /^link\s+(\d+)\s+(\S+\.wikipedia\.org\/wiki\/\S+)$/i;
 const WRONG_RE = /^(?:falsch|nein|wrong|nicht richtig|falsche)\s*(?:\s*(\d+))?$/i;
 const WIKI_URL_RE = /^(?:https?:\/\/)?(?:en|de)\.wikipedia\.org\/wiki\/[^\s]+$/i;
@@ -100,6 +104,14 @@ const BUSY_SENTENCE =
 const QUOTA_SENTENCE =
   "Für heute sind genug Suchen gelaufen. Schick den Wikipedia-Link oder warte bis morgen.";
 const NOT_A_URL_SENTENCE = "Das ist keine Wikipedia-URL.";
+/** Netzfehler ≠ "kein Personenartikel": dem Spieler den richtigen Grund sagen. */
+function lookupErrorSentence(err) {
+  const status = err?.response?.status;
+  if (status === 429 || status >= 500 || /timeout|ECONN|ENOTFOUND|EAI_AGAIN|socket/i.test(String(err?.code || err?.message))) {
+    return "Wikipedia antwortet gerade nicht — versuch's gleich nochmal.";
+  }
+  return "Unter dem Link finde ich keinen Artikel über eine Person (Listen und Filmografien zählen nicht). Schick den Link zum Personen-Artikel.";
+}
 const PENDING_FERTIG_SENTENCE = "Ich suche noch. Wart auf die Zuordnung, dann `fertig`.";
 const AMBIGUOUS_SENTENCE = "Mehrere Leute heißen so — wähl die richtige Person:";
 
@@ -112,6 +124,8 @@ const rerunUsers = new Set();
 const interruptUsers = new Set();
 /** In-Memory-Ack für „wenige Namen trotzdem locken“ (erste Warnung, zweites fertig löst aus). */
 const fewUsers = new Set();
+/** Wer die Tote-Warnung schon gesehen hat (zweites `fertig` friert ein). */
+const deadAckUsers = new Set();
 
 /** Ack für „erster fertig bei unlinked“, solange die Spalte noch nicht da ist. */
 const memoryUnlinkedAck = new Set();
@@ -225,6 +239,24 @@ function removeDraftEntryQuietly(entryId) {
   }
 }
 
+/**
+ * Steht dieselbe Person (QID bzw. Artikel) schon unter einer anderen Nummer
+ * im Entwurf? Liefert die 1-basierte Nummer oder 0.
+ */
+function duplicateEntryNumber(entryId, qid, wikiNorm) {
+  if (!qid && !wikiNorm) return 0;
+  const row = db.getDb().prepare("SELECT draft_id FROM pick_draft_entries WHERE id = ?").get(entryId);
+  if (!row) return 0;
+  const all = db.listDraftEntries(row.draft_id);
+  const idx = all.findIndex(
+    (x) =>
+      x.id !== entryId &&
+      x.link_status === "linked" &&
+      ((qid && x.qid === qid) || (wikiNorm && x.wiki_norm && x.wiki_norm.toLowerCase() === String(wikiNorm).toLowerCase()))
+  );
+  return idx === -1 ? 0 : idx + 1;
+}
+
 function setLinked(entryId, fields) {
   db.setDraftEntryLinked(entryId, fields);
   if (fields && fields.clearIdentity) {
@@ -261,7 +293,7 @@ function savePendingPaste(userId, body) {
       `INSERT INTO pending_pastes (discord_user_id, body, created_at)
        VALUES (?, ?, datetime('now'))
        ON CONFLICT(discord_user_id) DO UPDATE SET
-         body = excluded.body,
+         body = pending_pastes.body || char(10) || excluded.body,
          created_at = excluded.created_at`
     )
     .run(uid, text);
@@ -503,10 +535,18 @@ async function respondPick(ctx, channel, userId, season, extra = [], displayName
     });
   }
   const draft = db.getOrCreateDraft(player.id, season.id);
-  const entries =
-    draft.status === "finalized"
-      ? enrichDeadFlags(listDraftEntriesForFinalized(player.id, season.id))
-      : db.listDraftEntries(draft.id);
+  let entries;
+  if (draft.status === "finalized") {
+    // Eingefroren: dieselbe Reihenfolge, Links und Alter wie im Entwurf zeigen
+    // (vorher alphabetisch aus den Picks, ohne Alter — sah kaputt aus).
+    const own = db.listDraftEntries(draft.id);
+    entries = own.length
+      ? own.map((e) => ({ ...e, is_alive: entryAlive(e), isAlive: entryAlive(e) }))
+      : enrichDeadFlags(listDraftEntriesForFinalized(player.id, season.id));
+  } else {
+    // ☠️ auch im offenen Entwurf (nach Warnung + unlock sieht man, wen man tauschen muss).
+    entries = db.listDraftEntries(draft.id).map((e) => (e.link_status === "linked" ? { ...e, is_alive: entryAlive(e) } : e));
+  }
   const payload = { embeds: [draftEmbed(entries, season, draft.status)], ...mentionOpts() };
   const select = buildPickSelect(entries);
   if (select) {
@@ -535,6 +575,16 @@ function listDraftEntriesForFinalized(playerId, seasonId) {
     // resolved_name ist dort bereits angewandt.
     resolved_name: null,
   }));
+}
+
+/** Lebt die Person eines Entwurfseintrags laut DB? (1 = ja/unbekannt, 0 = tot) */
+function entryAlive(e) {
+  const d = db.getDb();
+  const row =
+    (e.qid && d.prepare("SELECT is_alive FROM celebs WHERE wikidata_id = ?").get(e.qid)) ||
+    (e.wiki_norm && d.prepare("SELECT is_alive FROM celebs WHERE lower(wiki_url_norm) = lower(?)").get(e.wiki_norm)) ||
+    null;
+  return row ? Number(row.is_alive) : 1;
 }
 
 function enrichDeadFlags(entries) {
@@ -656,9 +706,32 @@ async function handlePickInteraction(ctx, interaction) {
   return true;
 }
 
+/** Ist die DM ein Befehl (statt Namen)? */
+function isCommandBody(body) {
+  return (
+    DONE_RE.test(body) ||
+    UNLOCK_RE.test(body) ||
+    REMOVE_RE.test(body) ||
+    CHANGE_RE.test(body) ||
+    WRONG_RE.test(body) ||
+    LINK_URL_RE.test(body) ||
+    COMMANDISH_RE.test(body)
+  );
+}
+
 async function denyParticipation(ctx, msg, part) {
   const text = membership.participationSentence(part);
   if (part.reason === "unavailable") {
+    // Befehle (fertig, unlock, entfernen …) nicht merken: ein später
+    // nachgespieltes `fertig` würde die Liste ungefragt einfrieren.
+    if (isCommandBody(String(msg.content || "").trim())) {
+      try {
+        await reply(msg, "Discord hakt gerade, ich kann das nicht prüfen. Schick den Befehl bitte gleich nochmal.");
+        return true;
+      } catch {
+        return false;
+      }
+    }
     let replied = false;
     try {
       await reply(msg, text);
@@ -735,6 +808,8 @@ async function tryConsumePickMessage(ctx, msg) {
       console.warn("[pick] take pending", e.message);
     }
     if (pending && String(pending) !== String(msg.content || "")) {
+      const n = String(pending).split(/\n/).filter((l) => l.trim()).length;
+      await reply(msg, `Ich trag noch ${n === 1 ? "1 Zeile" : `${n} Zeilen`} von vorhin nach (da hat Discord gehakt).`).catch(() => {});
       await handlePickBody(ctx, withContent(msg, pending), season);
     }
   }
@@ -809,11 +884,21 @@ async function handlePickBody(ctx, msg, season) {
   }
 
   const rawLines = body.split(/\n/);
+  const commandish = rawLines.map((l) => l.trim()).filter((l) => l && COMMANDISH_RE.test(l));
+  if (commandish.length) {
+    await reply(
+      msg,
+      `Das speichere ich nicht als Namen: ${commandish.map((c) => `\`${showName(c)}\``).join(", ")}. ` +
+        `Befehle gehen mit Nummer: \`entfernen 3\`, \`ändern 3 <Name>\`, \`link 3 <URL>\`, dann \`fertig\`. ` +
+        `Deine Liste: \`${prefix}liste\`, Hilfe: \`${prefix}hilfe\`.`
+    );
+  }
 
   const filtered = rawLines
     .map((line) => line.trim())
-    .filter((line) => line && !isSmallTalkLine(line))
+    .filter((line) => line && !isSmallTalkLine(line) && !COMMANDISH_RE.test(line))
     .join("\n");
+  if (commandish.length && !filtered.trim()) return true;
   const parsed = parsePickList(filtered, { maxNames: ctx.config.maxPicksPerPlayer });
   const cleanNames = (parsed.names || []).filter((n) => !UNKNOWN_CMD_RE.test(n.trim()));
   const cmdLines = (parsed.names || []).filter((n) => UNKNOWN_CMD_RE.test(n.trim()));
@@ -900,11 +985,35 @@ async function consumeBareUrl(ctx, msg, season, body) {
     await reply(msg, "Kein offener Draft — schick erst Namen, oder `unlock`.");
     return true;
   }
-  const entries = db.listDraftEntries(draft.id);
-  const target = targetForUrlPaste(entries);
-  if (!target) {
-    await reply(msg, "Alle Einträge sind bereits verlinkt — nutze `link <Nummer> <URL>`, um einen gezielt zu ändern.");
+  let entries = db.listDraftEntries(draft.id);
+  let target = targetForUrlPaste(entries, body);
+  if (target === AMBIGUOUS_TARGET) {
+    const nums = entries
+      .map((e, k) => (e.link_status !== "linked" ? k + 1 : 0))
+      .filter(Boolean)
+      .join(", ");
+    await reply(msg, `Zu welcher Nummer gehört der Link? Offen sind Nr. ${nums}. Schick \`link <Nr> <URL>\`.`);
     return true;
+  }
+  if (!target) {
+    // Nichts offen: der Link ist ein neuer Name (der Titel kommt gleich von Wikipedia).
+    const title = urlTitle(body);
+    if (!title) {
+      await reply(msg, NOT_A_URL_SENTENCE);
+      return true;
+    }
+    const res = db.addDraftNames(draft.id, [title], { maxNames: ctx.config.maxPicksPerPlayer });
+    entries = db.listDraftEntries(draft.id);
+    if (!res.added) {
+      await reply(
+        msg,
+        res.truncated
+          ? `Deine Liste ist voll (${ctx.config.maxPicksPerPlayer}). Ersetzen geht mit \`link <Nr> <URL>\`.`
+          : `**${showName(title)}** steht schon auf deiner Liste. Zum Ändern: \`link <Nr> <URL>\`.`
+      );
+      return true;
+    }
+    target = entries[entries.length - 1];
   }
   const targetId = target.id;
   const stored = claimEntryUrl(targetId, body);
@@ -928,6 +1037,14 @@ async function consumeBareUrl(ctx, msg, season, body) {
       await rejectDeadEntry(ctx, msg.channel, msg.author.id, season, target, dead);
       return true;
     }
+    {
+      const dupNo = duplicateEntryNumber(target.id, proposal.qid, proposal.wikiNorm);
+      if (dupNo) {
+        if (recheckEntry(target.id, stored)) clearLookupFailure(target.id);
+        await reply(msg, `**${showName(proposal.title || stored)}** steht schon als Nr. ${dupNo} auf deiner Liste — einmal reicht.`);
+        return true;
+      }
+    }
     setLinked(targetId, {
       wikiUrl: proposal.wikiUrl,
       wikiNorm: proposal.wikiNorm,
@@ -944,7 +1061,7 @@ async function consumeBareUrl(ctx, msg, season, body) {
     });
   } catch (err) {
     if (recheckEntry(targetId, stored)) clearLookupFailure(targetId);
-    await reply(msg, NOT_A_URL_SENTENCE);
+    await reply(msg, lookupErrorSentence(err));
     logError(ctx.client, ctx.config, err, { where: "pick lookup url", userId: msg.author.id }).catch(() => {});
   }
   void resolvePendingSynchronous(ctx, msg.channel, msg.author.id, season, draft.id, "add");
@@ -979,7 +1096,34 @@ async function consumeWrong(ctx, msg, season, body) {
     await reply(msg, "Kein verlinkter Eintrag gefunden. Nutze `falsch <Nummer>`.");
     return true;
   }
-  db.replaceDraftEntryName(target.id, target.raw_name);
+  // Nicht einfach neu suchen lassen (die Suche fände dieselbe Person wieder):
+  // die übrigen Kandidaten zur Wahl stellen, sonst "ohne Artikel".
+  const rejected = { qid: target.qid, norm: target.wiki_norm };
+  const rest = parseCandidates(target).filter(
+    (c) => !(rejected.qid && c.qid === rejected.qid) && !(rejected.norm && c.norm && c.norm === rejected.norm)
+  );
+  const n = entries.findIndex((e) => e.id === target.id) + 1;
+  if (rest.length) {
+    const c0 = rest[0];
+    setLinked(target.id, {
+      wikiUrl: c0.url,
+      wikiNorm: c0.norm,
+      qid: c0.qid,
+      proposedAge: c0.proposedAge,
+      candidatesJson: JSON.stringify(rest),
+      linkStatus: "ambiguous",
+      resolvedName: null,
+    });
+  } else {
+    setLinked(target.id, {
+      linkStatus: "unlinked",
+      wikiUrl: "",
+      wikiNorm: "",
+      qid: null,
+      candidatesJson: "[]",
+      clearIdentity: true,
+    });
+  }
   setDraftAck(draft.id, false);
   await logEvent(ctx.client, ctx.config, {
     kind: "pick-wrong",
@@ -988,7 +1132,9 @@ async function consumeWrong(ctx, msg, season, body) {
   });
   await reply(
     msg,
-    `⚠️ ${showName(target.raw_name)} zur Korrektur zurückgesetzt. Schick einen Wikipedia-Link, wähle aus der Liste, oder lösche den Eintrag.`
+    rest.length
+      ? `Okay, Nr. ${n} **${showName(target.raw_name)}** ist jemand anderes. Wähl unten den richtigen, oder schick \`link ${n} <Wikipedia-Link>\`.`
+      : `Okay, Nr. ${n} **${showName(target.raw_name)}** ist jemand anderes. Schick \`link ${n} <Wikipedia-Link>\` oder \`entfernen ${n}\`.`
   );
   await respondPick(ctx, msg.channel, msg.author.id, season);
   return true;
@@ -1035,6 +1181,14 @@ async function consumeLinkCommand(ctx, msg, season, body) {
       await rejectDeadEntry(ctx, msg.channel, msg.author.id, season, target, dead);
       return true;
     }
+    {
+      const dupNo = duplicateEntryNumber(target.id, proposal.qid, proposal.wikiNorm);
+      if (dupNo) {
+        if (recheckEntry(target.id, stored)) clearLookupFailure(target.id);
+        await reply(msg, `**${showName(proposal.title || stored)}** steht schon als Nr. ${dupNo} auf deiner Liste — einmal reicht.`);
+        return true;
+      }
+    }
     setLinked(entryId, {
       wikiUrl: proposal.wikiUrl,
       wikiNorm: proposal.wikiNorm,
@@ -1046,7 +1200,7 @@ async function consumeLinkCommand(ctx, msg, season, body) {
     await reply(msg, `🔗 ${showName(target.raw_name)} → **${showName(proposal.title || stored)}**`);
   } catch (err) {
     if (recheckEntry(entryId, stored)) clearLookupFailure(entryId);
-    await reply(msg, NOT_A_URL_SENTENCE);
+    await reply(msg, lookupErrorSentence(err));
     logError(ctx.client, ctx.config, err, { where: "pick link command", userId: msg.author.id }).catch(() => {});
   }
   await respondPick(ctx, msg.channel, msg.author.id, season);
@@ -1114,10 +1268,13 @@ async function consumeDone(ctx, msg, season) {
     return true;
   }
   if (entries.some((e) => e.link_status === "pending")) {
-    if (!busyUsers.has(msg.author.id)) {
+    if (busyUsers.has(msg.author.id)) {
+      await reply(msg, PENDING_FERTIG_SENTENCE);
+    } else {
+      const n = entries.filter((e) => e.link_status === "pending").length;
+      await reply(msg, `${n === 1 ? "1 Name ist" : `${n} Namen sind`} noch nicht zugeordnet — ich such nochmal. Danach \`fertig\`.`);
       void resolvePendingSynchronous(ctx, msg.channel, msg.author.id, season, draft.id, "add");
     }
-    await reply(msg, PENDING_FERTIG_SENTENCE);
     return true;
   }
   if (entries.some((e) => e.link_status === "ambiguous")) {
@@ -1128,6 +1285,18 @@ async function consumeDone(ctx, msg, season) {
   if (unlinked.length && !draftAcked(draft)) {
     setDraftAck(draft.id, true);
     await reply(msg, unlinkedLines(entries));
+    return true;
+  }
+
+  // Tote vor dem Start (z.B. nach Warnung + unlock nicht getauscht): einmal
+  // warnen, zweites `fertig` friert trotzdem ein.
+  const deadRows = entries.map((e, k) => ({ e, n: k + 1 })).filter(({ e }) => e.link_status === "linked" && entryAlive(e) === 0);
+  if (deadRows.length && !deadAckUsers.has(msg.author.id)) {
+    deadAckUsers.add(msg.author.id);
+    await reply(
+      msg,
+      `☠️ ${deadRows.map(({ e, n }) => `Nr. ${n} **${showName(entryDisplayName(e))}**`).join(", ")} ${deadRows.length === 1 ? "ist" : "sind"} schon tot und ${deadRows.length === 1 ? "bringt" : "bringen"} 0 Punkte. Tauschen mit \`ändern <Nr> <Name>\` — oder nochmal \`fertig\`, dann bleibt es so.`
+    );
     return true;
   }
 
@@ -1166,6 +1335,7 @@ async function consumeDone(ctx, msg, season) {
     if (hasAckColumn()) setDraftAck(draft.id, false);
     else memoryUnlinkedAck.delete(draft.id);
     fewUsers.delete(msg.author.id);
+    deadAckUsers.delete(msg.author.id);
     await logEvent(ctx.client, ctx.config, {
       kind: "pick-finalize",
       summary: `Draft finalisiert (${res.added} Tipps, Saison ${season.year})`,
@@ -1181,7 +1351,10 @@ async function consumeDone(ctx, msg, season) {
     );
     if (res.reviewIds?.length) {
       const adminTarget = await resolveAdminTarget(ctx, {});
-      await queueCelebsForReview(ctx, res.reviewIds, adminTarget || msg.channel, { season });
+      // Nie in die DM des Spielers: ohne Admin-Ziel nur still einreihen
+      // (der Admin sieht sie in /review), die Review-Knöpfe gehören dem Admin.
+      if (!adminTarget) console.warn("[pick] kein Admin-Ziel für Review-Benachrichtigung");
+      await queueCelebsForReview(ctx, res.reviewIds, adminTarget || null, { season });
     }
   }
   return true;
@@ -1273,6 +1446,7 @@ async function consumeChange(ctx, msg, season, body) {
   }
   db.replaceDraftEntryName(entry.id, newName);
   setDraftAck(draft.id, false);
+  await reply(msg, `✏️ Nr. ${num}: ${showName(entryDisplayName(entry))} → **${showName(newName)}**`);
   await resolvePendingSynchronous(ctx, msg.channel, msg.author.id, season, draft.id, "replace");
   return true;
 }
@@ -1293,7 +1467,7 @@ async function resolvePendingSynchronous(ctx, channel, userId, season, draftId, 
       if (!pendings.length) break;
       if (channel.send && !progressMsg) {
         progressMsg = await channel
-          .send({ content: `Ordne zu… 0/${entries.length}`, ...mentionOpts() })
+          .send({ content: `Ordne zu… 0/${pendings.length}`, ...mentionOpts() })
           .catch(() => null);
       }
       let i = 0;
@@ -1304,7 +1478,7 @@ async function resolvePendingSynchronous(ctx, channel, userId, season, draftId, 
         if (progressMsg?.edit) {
           await progressMsg
             .edit({
-              content: `Ordne zu ${i}/${entries.length}: ${showName(e.raw_name)}`,
+              content: `Ordne zu ${i}/${pendings.length}: ${showName(e.raw_name)}`,
               ...mentionOpts(),
             })
             .catch(() => {});
@@ -1376,6 +1550,21 @@ async function resolvePendingSynchronous(ctx, channel, userId, season, draftId, 
               await rejectDeadEntry(ctx, channel, userId, season, e, dead);
               continue;
             }
+            const dupNo = linkStatus === "linked" ? duplicateEntryNumber(e.id, proposal.qid, proposal.wikiNorm) : 0;
+            if (dupNo) {
+              setLinked(e.id, { linkStatus: "unlinked", wikiUrl: "", wikiNorm: "", qid: null, clearIdentity: true });
+              const all = db.listDraftEntries(draftId);
+              const n = all.findIndex((x) => x.id === e.id) + 1;
+              if (channel.send) {
+                await channel
+                  .send({
+                    content: `**${showName(proposal.title || e.raw_name)}** steht schon als Nr. ${dupNo} auf deiner Liste. Nr. ${n} zählt so nicht: \`ändern ${n} <Name>\` oder \`entfernen ${n}\`.`,
+                    ...mentionOpts(),
+                  })
+                  .catch(() => {});
+              }
+              continue;
+            }
           } else {
             setLinked(e.id, {
               linkStatus,
@@ -1409,11 +1598,29 @@ async function resolvePendingSynchronous(ctx, channel, userId, season, draftId, 
       }
     } while (rerunUsers.has(userId));
 
-    const stillPending = db.listDraftEntries(draftId).some((x) => x.link_status === "pending");
-    if (progressMsg?.edit && !stillPending) {
-      await progressMsg.edit({ content: "Zuordnung fertig.", ...mentionOpts() }).catch(() => {});
+    const after = db.listDraftEntries(draftId);
+    const open = after.map((x, k) => ({ x, n: k + 1 })).filter(({ x }) => x.link_status === "pending");
+    if (progressMsg?.edit) {
+      await progressMsg
+        .edit({
+          content: open.length ? `Zuordnung unterbrochen — ${open.length} offen.` : "Zuordnung fertig.",
+          ...mentionOpts(),
+        })
+        .catch(() => {});
     }
-    if (mode !== "replace" && channel.send) {
+    // Keine Sackgasse: sagen, warum Namen offen bleiben und wie es weitergeht.
+    if (open.length && channel.send) {
+      const nums = open.map(({ n }) => n).join(", ");
+      await channel
+        .send({
+          content: quotaTold
+            ? `Nr. ${nums} bleibt offen, bis mein Suchkontingent morgen wieder frei ist. Schneller: \`link <Nr> <Wikipedia-Link>\`.`
+            : `Wikipedia hat für Nr. ${nums} gerade nicht geantwortet. Ich versuch's beim nächsten \`fertig\` nochmal — oder schick \`link <Nr> <Wikipedia-Link>\`.`,
+          ...mentionOpts(),
+        })
+        .catch(() => {});
+    }
+    if (channel.send) {
       await respondPick(ctx, channel, userId, season);
     }
   } finally {
@@ -1519,13 +1726,40 @@ async function warnAnnouncedPreStartDeaths(ctx) {
   return sent;
 }
 
-function targetForUrlPaste(entries) {
-  return (
-    entries.find((e) => e.link_status === "pending") ||
-    entries.find((e) => e.link_status === "ambiguous" || e.link_status === "unlinked") ||
-    entries.find((e) => e.link_status !== "linked") ||
-    null
-  );
+const AMBIGUOUS_TARGET = Symbol("ambiguous-target");
+
+/**
+ * Wohin gehört ein nackter Wikipedia-Link?
+ * 1. Eintrag, dessen Name zum Artikeltitel passt (auch ein schon verknüpfter:
+ *    so korrigiert man eine falsche Zuordnung).
+ * 2. Genau ein Eintrag noch offen → der.
+ * 3. Mehrere offen → nachfragen. Keiner offen → null (neuer Name).
+ */
+function targetForUrlPaste(entries, url = "") {
+  const key = nameKey(urlTitle(url));
+  if (key) {
+    const byName = entries.filter(
+      (e) => nameKey(e.raw_name) === key || (e.resolved_name && nameKey(String(e.resolved_name).replace(/\s*\([^)]*\)\s*$/, "")) === key)
+    );
+    if (byName.length === 1) return byName[0];
+  }
+  const open = entries.filter((e) => e.link_status !== "linked");
+  if (open.length === 1) return open[0];
+  if (open.length > 1) return AMBIGUOUS_TARGET;
+  return null;
+}
+
+/** "https://en.wikipedia.org/wiki/Tom_Hanks_(actor)" → "Tom Hanks" */
+function urlTitle(url) {
+  const m = /\/wiki\/([^\s?#]+)/.exec(String(url || ""));
+  if (!m) return "";
+  let t = m[1];
+  try {
+    t = decodeURIComponent(t);
+  } catch {
+    /* roh lassen */
+  }
+  return t.replace(/_/g, " ").replace(/\s*\([^)]*\)\s*$/, "").trim();
 }
 
 module.exports = {

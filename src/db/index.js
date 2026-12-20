@@ -1015,10 +1015,13 @@ function resolvePlayerFromMessage(msg, token) {
   );
 }
 
+/** @returns {boolean} true, wenn der Pick neu ist */
 function setPick(playerId, celebId, seasonId) {
-  db.prepare(
-    `INSERT OR IGNORE INTO picks (player_id, celeb_id, season_id) VALUES (?, ?, ?)`
-  ).run(playerId, celebId, seasonId);
+  return (
+    db
+      .prepare(`INSERT OR IGNORE INTO picks (player_id, celeb_id, season_id) VALUES (?, ?, ?)`)
+      .run(playerId, celebId, seasonId).changes > 0
+  );
 }
 
 /** Setze picks.age_at_pick (nur wenn vorhandene Zeile). */
@@ -1257,13 +1260,14 @@ function finalizeDraft(playerId, seasonId) {
         qid: ignoreIdentity ? null : e.qid || null,
         wikiNorm: ignoreIdentity ? null : e.wiki_norm || null,
       });
-      setPick(playerId, celeb.id, seasonId);
+      const isNew = setPick(playerId, celeb.id, seasonId);
       if (e.proposed_age != null) {
         db.prepare(
           `UPDATE picks SET age_at_pick = ? WHERE player_id = ? AND celeb_id = ? AND season_id = ?`
         ).run(e.proposed_age, playerId, celeb.id, seasonId);
       }
-      added++;
+      // Zwei Zeilen mit derselben Person ergeben einen Pick: ehrlich zählen.
+      if (isNew) added++;
       // F24: Jeder noch unbestätigte Celeb ohne laufenden Pick in die Review —
       // unabhängig davon, ob eine QID/norm-Wiederverwendung stattfand (eine
       // unbestätigte Zeile braucht zur Freischaltung wiki_confirmed=1).
@@ -2504,7 +2508,9 @@ function markRetractionAnnounced(celebId) {
 function savePendingPaste(userId, body) {
   db.prepare(
     `INSERT INTO pending_pastes (discord_user_id, body, created_at) VALUES (?, ?, datetime('now'))
-     ON CONFLICT(discord_user_id) DO UPDATE SET body = excluded.body, created_at = excluded.created_at`
+     ON CONFLICT(discord_user_id) DO UPDATE SET
+       body = pending_pastes.body || char(10) || excluded.body,
+       created_at = excluded.created_at`
   ).run(String(userId), body == null ? "" : String(body));
 }
 

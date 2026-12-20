@@ -122,6 +122,10 @@ function isSmallTalkLine(line) {
   const t = String(line || "").trim().toLowerCase();
   if (!t) return false;
   if (SMALLTALK.has(t)) return true;
+  // Satzzeichen und Anrede dulden: "Hallo Gregg", "Danke!", "ok passt".
+  const words = t.replace(/[!.,?;:]+/g, " ").trim().split(/\s+/);
+  if (words.length <= 3 && /^(hallo|hi|hey|moin|servus|danke|ok|okay|passt|thx|merci)$/.test(words[0])) return true;
+  if (words.length === 1 && SMALLTALK.has(words[0])) return true;
   if (t.startsWith("wie geht") || t.startsWith("was geht") || t.startsWith("guten ")) return true;
   return false;
 }

@@ -229,20 +229,21 @@ test("F14: wiki death date (entry) before start, detected after start → warned
 
 const assistant = require("../src/discord/pick-assistant");
 
-test("url-target: bare URL binds to next non-linked entry", () => {
+test("url-target: Link geht an den passenden Namen, sonst nur eindeutig", () => {
   const entries = [
-    { id: 1, link_status: "linked" },
-    { id: 2, link_status: "ambiguous" },
-    { id: 3, link_status: "pending" },
-    { id: 4, link_status: "unlinked" },
+    { id: 1, raw_name: "Bill Murray", link_status: "linked" },
+    { id: 2, raw_name: "Chris Evans", link_status: "ambiguous" },
+    { id: 3, raw_name: "Tom Hanks", link_status: "pending" },
   ];
-  assert.strictEqual(assistant.targetForUrlPaste(entries).id, 3, "pending first");
-  const withPendingGone = entries.filter((e) => e.id !== 3);
-  assert.strictEqual(assistant.targetForUrlPaste(withPendingGone).id, 2, "then ambiguous");
-  const onlyUnlinked = entries.filter((e) => e.id === 4);
-  assert.strictEqual(assistant.targetForUrlPaste(onlyUnlinked).id, 4);
-  const allLinked = entries.filter((e) => e.id === 1);
-  assert.strictEqual(assistant.targetForUrlPaste(allLinked), null, "all linked -> no target");
+  // Name passt: auch ein schon verknüpfter Eintrag (Korrektur)
+  assert.strictEqual(assistant.targetForUrlPaste(entries, "https://en.wikipedia.org/wiki/Bill_Murray").id, 1);
+  assert.strictEqual(assistant.targetForUrlPaste(entries, "https://en.wikipedia.org/wiki/Chris_Evans_(actor)").id, 2);
+  // kein Name passt, zwei offen -> nachfragen
+  assert.strictEqual(typeof assistant.targetForUrlPaste(entries, "https://en.wikipedia.org/wiki/X"), "symbol");
+  // genau einer offen
+  assert.strictEqual(assistant.targetForUrlPaste(entries.slice(0, 2), "https://en.wikipedia.org/wiki/X").id, 2);
+  // nichts offen -> neuer Name
+  assert.strictEqual(assistant.targetForUrlPaste(entries.slice(0, 1), "https://en.wikipedia.org/wiki/X"), null);
 });
 
 test("command regexes match user input", () => {
@@ -1552,4 +1553,66 @@ test("dead namesake among candidates is dropped, the living one is linked", asyn
   } finally {
     pageLookup.proposeWikiForName = orig;
   }
+});
+
+function newPlayer(uid) {
+  const season = db.getAnnouncedSeason();
+  const pid = db
+    .getDb()
+    .prepare("INSERT INTO players (display_name, discord_user_id, base_points) VALUES (?, ?, 0)")
+    .run(uid, uid).lastInsertRowid;
+  return { season, draft: db.getOrCreateDraft(pid, season.id) };
+}
+const allText = (chan) => [...chan.replies, ...chan.sends].map((a) => String(a[0]?.content ?? a[0] ?? "")).join("\n");
+
+test("DM: Befehls- und Fragezeilen werden nicht als Namen gespeichert", async () => {
+  const { draft } = newPlayer("cmdish");
+  const { ctx, msg } = fakeCtx("cmdish", "cmdish");
+  await sendPick(ctx, msg, "entferne Keanu Reeves\nwas muss ich machen?\nmeine liste\nHallo Gregg");
+  await settle();
+  assert.strictEqual(db.listDraftEntries(draft.id).length, 0);
+  assert.match(allText(msg.channel), /speichere ich nicht als Namen/);
+});
+
+test("DM: falsch N bietet die übrigen Kandidaten statt dieselbe Person neu zu suchen", async () => {
+  const { draft } = newPlayer("wrongN");
+  db.addDraftNames(draft.id, ["Chris Evans"]);
+  const e = db.listDraftEntries(draft.id)[0];
+  db.setDraftEntryLinked(e.id, {
+    wikiUrl: "https://en.wikipedia.org/wiki/Chris_Evans_(presenter)",
+    wikiNorm: "en:chris_evans_(presenter)",
+    qid: "QP",
+    linkStatus: "linked",
+    candidatesJson: JSON.stringify([
+      { url: "https://en.wikipedia.org/wiki/Chris_Evans_(presenter)", norm: "en:chris_evans_(presenter)", qid: "QP", title: "Chris Evans (presenter)" },
+      { url: "https://en.wikipedia.org/wiki/Chris_Evans_(actor)", norm: "en:chris_evans_(actor)", qid: "QA", title: "Chris Evans (actor)" },
+    ]),
+  });
+  const { ctx, msg } = fakeCtx("wrongN", "wrongN");
+  await sendPick(ctx, msg, "falsch 1");
+  await settle();
+  const after = db.listDraftEntries(draft.id)[0];
+  assert.strictEqual(after.link_status, "ambiguous");
+  const cands = JSON.parse(after.candidates_json);
+  assert.deepStrictEqual(cands.map((c) => c.qid), ["QA"]);
+});
+
+test("DM: zweimal dieselbe Person wird erkannt, fertig zählt ehrlich", async () => {
+  const { season, draft } = newPlayer("dupArt");
+  db.addDraftNames(draft.id, ["R-Truth", "Ron Killings"]);
+  const [a, b] = db.listDraftEntries(draft.id);
+  db.setDraftEntryLinked(a.id, { wikiUrl: "https://en.wikipedia.org/wiki/R-Truth", wikiNorm: "en:r-truth", qid: "QRT", linkStatus: "linked" });
+  const { ctx, msg } = fakeCtx("dupArt", "dupArt");
+  const orig = pageLookup.lookupUrl;
+  pageLookup.lookupUrl = async () => ({ wikiUrl: "https://en.wikipedia.org/wiki/R-Truth", wikiNorm: "en:r-truth", qid: "QRT", proposedAge: 54, title: "R-Truth", candidates: [] });
+  try {
+    await sendPick(ctx, msg, "link 2 https://en.wikipedia.org/wiki/R-Truth");
+    await settle();
+  } finally {
+    pageLookup.lookupUrl = orig;
+  }
+  assert.notStrictEqual(db.listDraftEntries(draft.id)[1].qid, "QRT");
+  assert.match(allText(msg.channel), /steht schon als Nr\. 1/);
+  void season;
+  void b;
 });

@@ -532,7 +532,7 @@ test("death announcement, retraction queue and pending paste are one-shot", () =
 
   db.savePendingPaste("user-1", "first");
   db.savePendingPaste("user-1", "second");
-  assert.strictEqual(db.takePendingPaste("user-1"), "second");
+  assert.strictEqual(db.takePendingPaste("user-1"), "first\nsecond");
   assert.strictEqual(db.takePendingPaste("user-1"), null);
 });
 
