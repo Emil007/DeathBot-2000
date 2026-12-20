@@ -960,11 +960,11 @@ test("closed, not-open and channel-missing get their sentence and do not add nam
   }
 });
 
-test("hallo and Merkel, Angela do not call addDraftNames", async () => {
+test("hallo is small talk; Merkel, Angela is stored as Angela Merkel", async () => {
   const origAdd = db.addDraftNames;
-  let adds = 0;
+  const added = [];
   db.addDraftNames = (...args) => {
-    adds += 1;
+    added.push(args[1]);
     return origAdd(...args);
   };
   try {
@@ -972,14 +972,10 @@ test("hallo and Merkel, Angela do not call addDraftNames", async () => {
     const hallo = await sendPick(ctx, msg, "hallo");
     assert.strictEqual(hallo, true);
     assert.match(replyText(msg), /nicht als Namen gelesen/);
-    assert.ok(!/Komma klebt/.test(replyText(msg)));
-    msg.channel.replies.length = 0;
-    const comma = await sendPick(ctx, msg, "Merkel, Angela");
+    assert.strictEqual(added.length, 0);
+    const comma = await sendPick(ctx, msg, "Merkel, Angela\nRobert Downey, Jr.");
     assert.strictEqual(comma, true);
-    assert.match(replyText(msg), /Komma klebt/);
-    assert.match(replyText(msg), /Angela Merkel/);
-    assert.strictEqual(adds, 0);
-    assert.strictEqual(playerId("smalltalk-m12"), null);
+    assert.deepStrictEqual(added.flat(), ["Angela Merkel", "Robert Downey, Jr."]);
   } finally {
     db.addDraftNames = origAdd;
   }

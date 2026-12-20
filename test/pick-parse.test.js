@@ -41,9 +41,9 @@ test("Jean-Luc stays one name", () => {
   assert.deepStrictEqual(names, ["Jean-Luc Picard"]);
 });
 
-test("Müller, Hans stays one name (comma is not a separator)", () => {
+test("Müller, Hans stays one name and is turned into Hans Müller", () => {
   const { names } = parsePickList("Müller, Hans");
-  assert.deepStrictEqual(names, ["Müller, Hans"]);
+  assert.deepStrictEqual(names, ["Hans Müller"]);
 });
 
 test("empty lines and whitespace ignored", () => {

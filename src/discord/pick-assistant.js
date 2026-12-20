@@ -87,10 +87,6 @@ function noNameSentence(prefix) {
   const p = prefix || "!";
   return `Das habe ich nicht als Namen gelesen. Ein Name pro Zeile — für Hilfe: \`${p}hilfe\`.`;
 }
-function commaNameSentence(prefix) {
-  const p = prefix || "!";
-  return `${noNameSentence(p)} Bei \`Merkel, Angela\`: das Komma klebt zu einem Namen — schick \`Angela Merkel\`, oder zwei Zeilen.`;
-}
 function helpSentence(prefix) {
   const p = prefix || "!";
   return `Für die Befehlsübersicht: \`${p}hilfe\`. Namen schreibst du einfach so — ein pro Zeile.`;
@@ -367,22 +363,34 @@ function entryLinkLabel(e) {
   return "kein Artikel";
 }
 
+// Discord erlaubt höchstens 6.000 Zeichen pro Embed. Lange Listen mit
+// vollständigen Wikipedia-Links kommen nahe heran; dann ohne Link-Adressen.
+const EMBED_SOFT_LIMIT = 5200;
+
 function draftEmbed(entries, season, draftStatus = "draft") {
+  const render = (compact) =>
+    entries.map((e, i) => {
+      const link = compact && e.link_status === "linked" ? "✓ Wiki" : entryLinkLabel(e);
+      const age = e.proposed_age != null ? ` · Alter ${e.proposed_age}` : "";
+      const dead = e.is_alive === 0 ? " · ☠️ vor Start gestorben" : "";
+      const amb = e.link_status === "ambiguous" ? " ⚠️" : "";
+      return `${i + 1}. **${showName(entryDisplayName(e))}** — ${link}${age}${amb}${dead}`;
+    });
+  let rendered = render(false);
+  if (rendered.join("\n").length > EMBED_SOFT_LIMIT) rendered = render(true);
   const lines = entries.length
-    ? entries.map((e, i) => {
-        const link = entryLinkLabel(e);
-        const age = e.proposed_age != null ? ` · Alter ${e.proposed_age}` : "";
-        const dead = e.is_alive === 0 ? " · ☠️ vor Start gestorben" : "";
-        const amb = e.link_status === "ambiguous" ? " ⚠️" : "";
-        return `${i + 1}. **${showName(entryDisplayName(e))}** — ${link}${age}${amb}${dead}`;
-      })
+    ? rendered
     : ["_(noch keine Namen)_"];
+  return buildDraftEmbed(lines, season, draftStatus);
+}
+
+function buildDraftEmbed(lines, season, draftStatus) {
   const stateWord = draftStatus === "finalized" ? "eingefroren" : "noch offen";
   const intro = [
     `Stichtag **${season?.start_date || "?"}** — ${stateWord}.`,
     draftStatus === "finalized"
       ? "🔒 **Liste eingefroren.** Stirbt jemand vor dem Start, melde ich mich. Bis dahin kneifst du mit `unlock`."
-      : "Schick Namen: eine Zeile, ein `;` oder ` - `. Ein Komma trennt nicht (`Meier, Müller` ist eine Person).",
+      : "Schick Namen: einer pro Zeile (oder mit `;` getrennt). Ein Komma gehört zum Namen (`Robert Downey, Jr.`).",
     draftStatus === "finalized"
       ? "`unlock` öffnet die Liste wieder · danach erneut `fertig`"
       : "`entfernen 3 12 24` · `ändern 3 Neuer Name` · `fertig` oder `done`, wenn die Liste stimmt.",
@@ -410,8 +418,9 @@ function draftEmbed(entries, season, draftStatus = "draft") {
     while (idx < lines.length) {
       const take = [];
       let len = 0;
-      for (let j = 0; j < MAX_PER_FIELD && idx + j < lines.length; j++) {
-        const line = lines[idx + j];
+      // idx zeigt immer auf die nächste noch nicht ausgegebene Zeile.
+      while (take.length < MAX_PER_FIELD && idx < lines.length) {
+        const line = lines[idx];
         const add = (take.length ? "\n" : "") + line;
         if (take.length && len + add.length > MAX_FIELD) break;
         take.push(line);
@@ -463,21 +472,6 @@ function buildPickSelect(entries) {
       )
     );
   return new ActionRowBuilder().addComponents(menu);
-}
-
-function isCommandLine(line) {
-  const t = String(line || "").trim();
-  if (!t) return false;
-  return (
-    DONE_RE.test(t) ||
-    UNLOCK_RE.test(t) ||
-    REMOVE_RE.test(t) ||
-    CHANGE_RE.test(t) ||
-    LINK_URL_RE.test(t) ||
-    WRONG_RE.test(t) ||
-    UNKNOWN_CMD_RE.test(t) ||
-    WIKI_URL_RE.test(t)
-  );
 }
 
 function unlinkedLines(entries, names) {
@@ -815,10 +809,6 @@ async function handlePickBody(ctx, msg, season) {
   }
 
   const rawLines = body.split(/\n/);
-  if (rawLines.some((line) => line.includes(",") && !isCommandLine(line))) {
-    await reply(msg, commaNameSentence(prefix));
-    return true;
-  }
 
   const filtered = rawLines
     .map((line) => line.trim())
@@ -1540,6 +1530,7 @@ function targetForUrlPaste(entries) {
 
 module.exports = {
   tryConsumePickMessage,
+  draftEmbed,
   handlePickInteraction,
   respondPick,
   buildPickSelect,

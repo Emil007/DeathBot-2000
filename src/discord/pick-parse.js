@@ -20,8 +20,27 @@ function nameKey(name) {
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
+    // Alle Schriften zulassen (kyrillisch, chinesisch …), sonst fielen solche
+    // Namen mit leerem Schlüssel still weg.
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
+}
+
+/**
+ * Eine eingefügte Zeile aufräumen:
+ *  - Aufzählung am Anfang weg ("1. ", "12) ", "• ", "- ", "* ")
+ *  - aus einer Wikipedia-Todeslisten-Zeile ("Name, 73, Schauspieler") nur den Namen
+ *  - "Nachname, Vorname" wird umgedreht; Namenszusätze ("Robert Downey, Jr.") bleiben
+ */
+function cleanLine(line) {
+  let t = String(line || "").trim();
+  t = t.replace(/^(?:\d{1,3}[.)]\s+|[•·*▪◦‣]\s*|-\s+)/u, "");
+  const m = /^([^,]+),\s*\d{1,3}(?:\s*[–-]\s*\d{1,3})?\s*(?:,|$)/u.exec(t);
+  if (m) t = m[1];
+  // "Merkel, Angela" → "Angela Merkel"; Namenszusätze ("Downey, Jr.") bleiben.
+  const swap = /^([\p{L}'’.-]+(?:\s[\p{L}'’.-]+)?),\s*([\p{L}'’.-]+(?:\s[\p{L}'’.-]+)?)$/u.exec(t);
+  if (swap && !/^(jr|sr|ii|iii|iv|jun|sen)\.?$/i.test(swap[2].trim())) t = `${swap[2]} ${swap[1]}`;
+  return t.trim();
 }
 
 function splitBySeparators(text) {
@@ -30,7 +49,8 @@ function splitBySeparators(text) {
   // Lookbehind bewusst entfernt: ein einseitiger Strich (`Foo– Bar`) trennt
   // nicht — der Bindestrich schneidet nur mit Leerzeichen links und rechts (F19b).
   const tokens = [];
-  for (const line of t.split(/\n+/)) {
+  for (const rawLine of t.split(/\n+/)) {
+    const line = cleanLine(rawLine);
     const parts = line
       .split(/;\s*|\s+[-–—]\s+/u)
       .map((s) => s.replace(/^[;\s\-–—]+|[;\s\-–—]+$/g, "").trim())
@@ -106,4 +126,4 @@ function isSmallTalkLine(line) {
   return false;
 }
 
-module.exports = { parsePickList, nameKey, isSmallTalkLine };
+module.exports = { cleanLine, parsePickList, nameKey, isSmallTalkLine };
