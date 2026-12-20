@@ -26,10 +26,11 @@ Bedient wird er über **Slash-Befehle** im Server (`/help`) und per **Direktnach
 2. Korrigieren:
    - `entfernen 3` oder mehrere auf einmal: `entfernen 3 12 24`
    - `ändern 3 Neuer Name`
-   - falsche Zuordnung: Wikipedia-Link als Antwort schicken
+   - falsche Zuordnung: `falsch 3` (zeigt die anderen Kandidaten) oder `link 3 <Wikipedia-Link>`
+   - ein Wikipedia-Link allein geht an den Namen, der zum Artikel passt; passt keiner, wird er ein neuer Eintrag
 3. `fertig` schließt die Liste ab. `unlock` öffnet sie wieder, solange die Saison nicht begonnen hat.
 4. Stirbt jemand von deiner Liste **vor** dem Saisonstart, schreibt dir der Bot, entfernt den Namen und du kannst Ersatz schicken. Bereits Verstorbene (laut Wikidata) werden gar nicht erst angenommen.
-5. Ohne `fertig` zählt die Liste nicht. Der Bot erinnert 3 Tage vor dem Start und am Vorabend.
+5. Ohne `fertig` zählt die Liste nur, wenn beim Saisonstart alle Namen zugeordnet sind (dann schließt der Bot sie selbst ab). Der Bot erinnert 3 Tage vor dem Start und am Vorabend, auch wer noch gar nichts geschickt hat.
 
 Maximal 50 Namen pro Liste (`MAX_PICKS_PER_PLAYER`).
 
