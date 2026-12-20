@@ -7,14 +7,14 @@
  * two layers deadlock as soon as both slots are busy.
  *
  * allowUserWiki allows a per-user, per-calendar-day quota of Wikipedia
- * resolutions (WIKI_DAILY_QUOTA, default 50, 0 = unlimited).
+ * resolutions (WIKI_DAILY_QUOTA, default 200, 0 = unlimited).
  * A missing user id is the poller: it is not counted and only hits the slot cap.
  */
 
 const { AsyncLocalStorage } = require("async_hooks");
 
 const MAX_SLOTS = 2;
-let DAILY_LIMIT = 40; // setWikiDailyQuota() überschreibt aus config.wikiDailyQuota
+let DAILY_LIMIT = 200; // setWikiDailyQuota() überschreibt aus config.wikiDailyQuota
 
 const slotContext = new AsyncLocalStorage();
 let activeSlots = 0;

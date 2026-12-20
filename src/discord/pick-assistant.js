@@ -1233,8 +1233,8 @@ async function consumeUnlock(ctx, msg, season) {
     await reply(
       msg,
       [
-        `Deine eingefrorene Liste für ${season.year} gilt ab jetzt nicht. Ohne neues \`fertig\` vor dem ${start} bist du ohne Tipps.`,
-        "Kneifen ist damit passiert. Namen ändern, dann wieder `fertig`.",
+        `Liste wieder offen. Wichtig: Sie zählt erst wieder, wenn du \`fertig\` schreibst (vor dem ${start}).`,
+        "Namen ändern mit `ändern <Nr> <Name>`, dann `fertig`.",
       ].join("\n")
     );
     await respondPick(ctx, msg.channel, msg.author.id, season);
@@ -1307,7 +1307,7 @@ async function consumeDone(ctx, msg, season) {
     fewUsers.add(msg.author.id);
     await reply(
       msg,
-      `⚠️ Nur **${entries.length} von ${cap}** Namen auf der Liste. \nNochmal \`fertig\` und ich friere sie trotzdem ein.`
+      `⚠️ Nur **${entries.length}** Namen auf der Liste (erlaubt sind bis zu ${cap}). Nochmal \`fertig\`, wenn das so passt.`
     );
     return true;
   }

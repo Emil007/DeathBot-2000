@@ -16,7 +16,7 @@ const {
   tryConsumeReviewUrl,
 } = require("./discord/celeb-review");
 const { fromInteraction } = require("./discord/msg-adapter");
-const { logError } = require("./discord/log");
+const { logError, logEvent } = require("./discord/log");
 const { registerSlashCommands } = require("./discord/slash");
 const { suggestCommands } = require("./discord/usage");
 const { startWikiPoller } = require("./jobs/wiki-poll");
@@ -212,6 +212,15 @@ function unknownCommandText(name, config, suggestions) {
 
 async function runCommand(ctx, cmd, args, msg) {
   await cmd.run(ctx, args, msg);
+  // Admin-Eingriffe nachvollziehbar machen (Logkanal): wer hat was ausgelöst.
+  if (cmd.admin && cmd.name !== "status" && cmd.name !== "help") {
+    const argText = (args || []).map(String).join(" ").slice(0, 300);
+    await logEvent(ctx.client, ctx.config, {
+      kind: "admin-cmd",
+      summary: `${cmd.name}${argText ? ` ${argText}` : ""}`,
+      userId: msg?.author?.id || msg?.user?.id || null,
+    }).catch(() => {});
+  }
 }
 
 async function main() {
@@ -238,7 +247,7 @@ async function main() {
   const ctx = { client, config, commands };
 
   client.once("clientReady", async () => {
-    console.log(`Logged in as ${client.user.tag}`);
+    console.log(`Logged in as ${client.user.tag} (DeathBot ${require("./version").versionString()}, TZ ${config.tz})`);
     try {
       await registerSlashCommands(client, config, commands);
     } catch (e) {

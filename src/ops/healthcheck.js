@@ -13,7 +13,13 @@ const minutes = Math.max(90, 3 * (parseInt(process.env.WIKI_POLLER_MINUTES || "3
 try {
   const db = new Database(path.join(dataDir, "deathbot.sqlite"), { readonly: true, fileMustExist: true });
   const row = db.prepare("SELECT value FROM meta WHERE key = 'last_poll'").get();
+  const streak = Number(db.prepare("SELECT value FROM meta WHERE key = 'poll_fail_streak'").get()?.value || 0);
   db.close();
+  // Polls laufen, schlagen aber dauernd fehl (z.B. Wikipedia blockt): auch krank.
+  if (streak >= 3) {
+    console.log(`${streak} polls in a row failed`);
+    process.exit(1);
+  }
   if (!row) {
     console.log("no poll yet");
     process.exit(0); // frisch gestartet: start_period im Dockerfile deckt das ab

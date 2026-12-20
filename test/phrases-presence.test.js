@@ -301,7 +301,7 @@ test("/status bleibt admin und zeigt Offen, Fehlerzeile, Zähler", async () => {
   const empty = await ask(bare);
   assert.match(empty, /\*\*Offen\*\*/);
   assert.match(empty, /Announced-Saison: \*\*nein\*\*/);
-  assert.match(empty, /Kanal-Setup offen: \*\*nein\*\* · Setup-Nachricht: \*\*nein\*\*/);
+  assert.match(empty, /Kanal-Setup offen: \*\*nein\*\*/);
   assert.match(empty, /Reviews gesamt: \*\*0\*\*/);
   assert.match(empty, /Drafts nicht finalized: \*\*0\*\*/);
   assert.match(empty, /Nachtlauf ausstehend/);
@@ -346,7 +346,7 @@ test("/status bleibt admin und zeigt Offen, Fehlerzeile, Zähler", async () => {
 
   const open = await ask({ ...bare, channelAdmin: "42", discordGuildId: "guild-test" });
   assert.match(open, /Announced-Saison: \*\*ja\*\* · Start \*\*2027-01-01\*\*/);
-  assert.match(open, /Kanal-Setup offen: \*\*ja\*\* · Setup-Nachricht: \*\*ja\*\*/);
+  assert.match(open, /Kanal-Setup offen: \*\*ja\*\*/);
   assert.match(open, /Reviews gesamt: \*\*1\*\*/);
   assert.match(open, /Drafts nicht finalized: \*\*1\*\*/);
   assert.match(open, /`42`/);
@@ -356,7 +356,7 @@ test("/status bleibt admin und zeigt Offen, Fehlerzeile, Zähler", async () => {
 
   db.setMeta("channel_setup_open", "0");
   const closed = await ask(bare);
-  assert.match(closed, /Kanal-Setup offen: \*\*nein\*\* · Setup-Nachricht: \*\*nein\*\*/);
+  assert.match(closed, /Kanal-Setup offen: \*\*nein\*\*/);
 
   ops.setNightlyPending(false);
   ops.markPollEnd("live", { ok: true, durationMs: 20 });

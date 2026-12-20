@@ -37,7 +37,7 @@ const DEFAULT_ANNOUNCE_TITLE = "Ich weiß, wer stirbt. Du tippst.";
 
 const DEFAULT_ANNOUNCE_TEMPLATE = `Ich bin Gregg, der Tod in Text, und der Buchhalter, bei dem dein Ende schon steht. Wer stirbt, weiß ich. Du tippst nur und nennst das Mut. Es ist erbärmlich. Deine Liste ändert an meinem Ergebnis nichts.
 
-Deathpool **{YEAR}** ist offen. Ich will deine Namen. Du wettest, welche Prominenten ich abhole. Liegt du richtig, gibt es Punkte, und die Gruppe sieht deinen Namen neben der Leiche. Das ist der Ruhm hier und das aufregendste Spiel in diesem Haufen. Ein Jahr Spannung, von mir verkauft, von dir bezahlt. Den Ausgang habe ich. Du kaufst das Zittern.
+Deathpool **{YEAR}** ist offen. Ich will deine Namen. Du wettest, welche Prominenten ich abhole. Liegst du richtig, gibt es Punkte, und die Gruppe sieht deinen Namen neben der Leiche. Das ist der Ruhm hier und das aufregendste Spiel in diesem Haufen. Ein Jahr Spannung, von mir verkauft, von dir bezahlt. Den Ausgang habe ich. Du kaufst das Zittern.
 
 Sitzt du bei den Alten im Deathpool, kenne ich deine Liste. Dieselben Feiglinge, Instinkt nennst du das. Bist du neu, lies bis unten. Trost gibt es nicht. **{RUNNING_YEAR}** läuft weiter, getrennt. Nichts wird auf **{YEAR}** umgebucht.
 

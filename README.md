@@ -146,7 +146,7 @@ Image: `ghcr.io/emil007/deathbot-2000:latest` (wird bei jedem Push auf `main` ge
 | `ALL_DEATHS_RETRACT_DAYS` | Zeitraum, in dem verschwundene Karten durchgestrichen werden (0 = aus) | `7` |
 | `MAX_PICKS_PER_PLAYER` | Maximale Namen pro Liste | `50` |
 | `MIN_PICKS_PER_PLAYER` | Unter dieser Zahl fragt der Bot beim `fertig` nach | `3` |
-| `WIKI_DAILY_QUOTA` | Wikipedia-Abfragen pro Spieler und Tag (0 = unbegrenzt) | `50` |
+| `WIKI_DAILY_QUOTA` | Wikipedia-Abfragen pro Spieler und Tag (0 = unbegrenzt) | `200` |
 | `USER_AGENT` | User-Agent für Wikipedia (mit Kontakt) | Repo-URL |
 | `ALERT_EMOJI` / `ALERT_EMOJI_REPEAT` | Emoji-Banner der Treffer-Meldung | `⚰️` / `3` |
 | `PHRASES_BANK` | Eingebaute Sprüche: `new`, `old` oder `custom` | `new` |

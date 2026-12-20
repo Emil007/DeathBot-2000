@@ -121,6 +121,24 @@ function listRestoreCandidates(config) {
     .map((f) => ({ name: f, path: path.join(config.restoreDir, f) }));
 }
 
+/** Die neuesten Backups aus data/backups/ (auch direkt wiederherstellbar). */
+function listRecentBackups(config, limit = 10) {
+  try {
+    return fs
+      .readdirSync(config.backupsDir)
+      .filter((f) => f.endsWith(".zip"))
+      .map((f) => {
+        const p = path.join(config.backupsDir, f);
+        const st = fs.statSync(p);
+        return { name: f, path: p, mtime: st.mtimeMs, size: st.size };
+      })
+      .sort((a, b) => b.mtime - a.mtime)
+      .slice(0, limit);
+  } catch {
+    return [];
+  }
+}
+
 function safeJoinDir(dir, fileName) {
   const base = path.basename(String(fileName || ""));
   if (!base || base === "." || base === "..") return null;
@@ -133,10 +151,10 @@ function safeJoinDir(dir, fileName) {
 
 function findPackage(config, fileName) {
   const raw = String(fileName || "").trim();
-  if (!raw) throw new Error("Package name required");
+  if (!raw) throw new Error("Dateiname fehlt.");
   // Basename only — reject traversal / separators
   if (raw.includes("..") || /[\\/]/.test(raw) || path.basename(raw) !== raw) {
-    throw new Error("Invalid package name (use basename only, e.g. backup.zip)");
+    throw new Error("Ungültiger Dateiname (nur der Name, z. B. backup.zip).");
   }
   for (const dir of [config.restoreDir, config.backupsDir]) {
     const candidate = safeJoinDir(dir, raw);
@@ -147,7 +165,7 @@ function findPackage(config, fileName) {
 
 function restorePackage(config, fileName) {
   const zipPath = findPackage(config, fileName);
-  if (!zipPath) throw new Error(`Package not found: ${fileName}`);
+  if (!zipPath) throw new Error(`Backup nicht gefunden: ${fileName}`);
 
   const zip = new AdmZip(zipPath);
   const entry = zip.getEntry("deathbot.sqlite");
@@ -295,6 +313,7 @@ module.exports = {
   BACKUP_CRON,
   createPackage,
   listRestoreCandidates,
+  listRecentBackups,
   findPackage,
   restorePackage,
   removeSidecars,

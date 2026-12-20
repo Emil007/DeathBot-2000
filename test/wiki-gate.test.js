@@ -155,15 +155,15 @@ test("a rejected withWikiSlot frees its slot", async () => {
   await Promise.all(tasks);
 });
 
-test("41st allowUserWiki on the same calendar day is false; the next calendarDate is true", () => {
+test("201st allowUserWiki on the same calendar day is false; the next calendarDate is true", () => {
   const user = "quota-user";
   const tz = "UTC";
 
   withNow("2026-06-01T12:00:00.000Z", () => {
-    for (let i = 1; i <= 40; i++) {
+    for (let i = 1; i <= 200; i++) {
       assert.strictEqual(allowUserWiki(user, tz), true, `resolution ${i} should be allowed`);
     }
-    assert.strictEqual(allowUserWiki(user, tz), false, "41st resolution on this calendarDate");
+    assert.strictEqual(allowUserWiki(user, tz), false, "201st resolution on this calendarDate");
     assert.strictEqual(allowUserWiki(user, tz), false, "still blocked the same day");
     assert.strictEqual(allowUserWiki("quota-other", tz), true, "another user has their own counter");
   });

@@ -10,6 +10,7 @@ const db = require("../db");
 const announce = require("../discord/announce");
 const presence = require("../discord/presence");
 const ops = require("../ops/status");
+const { sendAdmin } = require("../discord/admin-notify");
 const log = require("../discord/log");
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -783,6 +784,12 @@ async function runWikiPollUnlocked(client, config, { mode = "live" } = {}) {
       durationMs: Date.now() - t0,
       stats: result.stats || null,
     });
+    const st = result.stats;
+    // 0 EN-Einträge ist kein Erfolg: dann ist die Seite umgebaut oder geblockt.
+    // Ausnahme: die ersten Tage eines Monats (die neue Monatsseite ist anfangs leer).
+    const dom = Number(timeApi().calendarDate(new Date(), config.tz).slice(8, 10));
+    const empty = st && st.scrapedEn === 0 && dom > 2;
+    await notePollHealth(client, config, empty ? "Wikipedia (EN) liefert 0 Einträge" : null);
     return result;
   } catch (e) {
     ops.markPollEnd(mode, {
@@ -790,7 +797,39 @@ async function runWikiPollUnlocked(client, config, { mode = "live" } = {}) {
       durationMs: Date.now() - t0,
       error: e.message,
     });
+    await notePollHealth(client, config, e.message).catch(() => {});
     throw e;
+  }
+}
+
+/**
+ * Stille Ausfälle melden: ab 3 Fehlschlägen in Folge genau eine Nachricht an
+ * den Admin, und eine Entwarnung, sobald es wieder läuft. Der Zähler liegt in
+ * meta (poll_fail_streak), damit auch der Healthcheck ihn sieht.
+ */
+const POLL_ALERT_AFTER = 3;
+async function notePollHealth(client, config, error) {
+  const streak = Number(db.getMeta("poll_fail_streak") || 0);
+  if (!error) {
+    if (streak > 0) db.setMeta("poll_fail_streak", "0");
+    if (db.getMeta("poll_alert_sent") === "1") {
+      db.setMeta("poll_alert_sent", "0");
+      await sendAdmin({ client, config }, { content: "✅ Wikipedia-Abfrage läuft wieder." }).catch(() => {});
+    }
+    return;
+  }
+  const next = streak + 1;
+  db.setMeta("poll_fail_streak", String(next));
+  if (next === 1) db.setMeta("poll_fail_since", new Date().toISOString());
+  if (next >= POLL_ALERT_AFTER && db.getMeta("poll_alert_sent") !== "1") {
+    db.setMeta("poll_alert_sent", "1");
+    const since = db.getMeta("poll_fail_since") || "?";
+    await sendAdmin(
+      { client, config },
+      {
+        content: `⚠️ Todeserkennung gestört: ${next} Abfragen in Folge fehlgeschlagen (seit ${since}). Letzter Fehler: ${String(error).slice(0, 300)}`,
+      }
+    ).catch(() => {});
   }
 }
 

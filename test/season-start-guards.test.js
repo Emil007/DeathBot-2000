@@ -65,3 +65,22 @@ test("January full scrape also reads December of the previous year", async () =>
     axios.create = origCreate;
   }
 });
+
+test("Saisonwechsel: vollständig zugeordnete Liste ohne fertig wird abgeschlossen, unfertige nicht", () => {
+  const { autoFinalizeCompleteDrafts } = require("../src/jobs/year-rollover");
+  const ann = db.getAnnouncedSeason();
+  const a = db.upsertPlayer({ displayName: "Komplett", discordUserId: "501" });
+  const b = db.upsertPlayer({ displayName: "Halb", discordUserId: "502" });
+  const da = db.getOrCreateDraft(a.id, ann.id);
+  const dbb = db.getOrCreateDraft(b.id, ann.id);
+  db.addDraftNames(da.id, ["Auto One"]);
+  db.addDraftNames(dbb.id, ["Half One", "Half Two"]);
+  const ea = db.listDraftEntries(da.id)[0];
+  db.setDraftEntryLinked(ea.id, { wikiUrl: "https://en.wikipedia.org/wiki/Auto_One", wikiNorm: "en:auto_one", qid: "QAUTO1", linkStatus: "linked" });
+  const eb = db.listDraftEntries(dbb.id)[0];
+  db.setDraftEntryLinked(eb.id, { wikiUrl: "https://en.wikipedia.org/wiki/Half_One", wikiNorm: "en:half_one", qid: "QHALF1", linkStatus: "linked" });
+  const done = autoFinalizeCompleteDrafts(ann);
+  assert.deepStrictEqual(done.map((r) => r.display_name), ["Komplett"]);
+  assert.strictEqual(db.getDraftForPlayer(a.id, ann.id).status, "finalized");
+  assert.notStrictEqual(db.getDraftForPlayer(b.id, ann.id).status, "finalized");
+});

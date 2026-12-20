@@ -65,7 +65,7 @@ const cmd = {
       .get().c;
 
     const lines = [
-      "**DeathBot Status**",
+      `**DeathBot Status** · Version ${require("../../version").versionString()}`,
       "",
       "**Saison**",
       `• Jahr **${season.year}** · Start **${season.start_date || "?"}** · Live **${
@@ -77,7 +77,7 @@ const cmd = {
       announced
         ? `• Announced-Saison: **ja** · Start **${announced.start_date || "?"}**`
         : "• Announced-Saison: **nein**",
-      `• Kanal-Setup offen: **${setupYn}** · Setup-Nachricht: **${setupYn}**`,
+      `• Kanal-Setup offen: **${setupYn}**`,
       `• Reviews gesamt: **${pendingTotal}**`,
       `• Drafts nicht finalized: **${openDrafts}**`,
       "",

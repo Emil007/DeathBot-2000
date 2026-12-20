@@ -90,12 +90,10 @@ function loadConfig() {
     // Warnung beim Lock, wenn deutlich weniger Namen als erwartet auf der Liste
     // sind (z.B. 3 statt 50). Nur Warnung + Bestätigung, kein harter Block.
     minPicksPerPlayer: intEnv("MIN_PICKS_PER_PLAYER", 3),
-    // Wie viele Wikipedia-Auflösungen ein Spieler pro Kalendertag bekommt
-    // („komm morgen wieder“-Quota; Gate hält nur den In-Memory-Counter, keine
-    // Persistenz). Default 50. 0 = unbegrenzt (Privat-Instanz mit wenigen
-    // Spielern). Die Anti-Quota wirkt nebenher sinnlos: der Poller grabbt
-    // Hunderte Seiten, während die eigene Tipp-Liste gebremst wird.
-    wikiDailyQuota: intEnv("WIKI_DAILY_QUOTA", 50),
+    // Wikipedia-Suchen pro Spieler und Tag (In-Memory-Zähler). 200 = vier
+    // volle Listen samt Korrekturen; 50 war schon mit einer Liste verbraucht.
+    // 0 = unbegrenzt.
+    wikiDailyQuota: intEnv("WIKI_DAILY_QUOTA", 200),
     deathConfirmDays: intEnv("DEATH_CONFIRM_DAYS", 7),
     // Vandalismus-Schutz: Eine All-Deaths-Karte geht erst raus, wenn der
     // Eintrag mindestens so viele Minuten auf der Liste steht (also beim

@@ -38,7 +38,7 @@ services:
       # --- Tipps ---
       MAX_PICKS_PER_PLAYER: "50"
       MIN_PICKS_PER_PLAYER: "3"
-      WIKI_DAILY_QUOTA: "50"       # 0 = unbegrenzt
+      WIKI_DAILY_QUOTA: "200"       # 0 = unbegrenzt
 
       # --- Ausgabe ---
       DAILY_SUMMARY_HOUR: "9"

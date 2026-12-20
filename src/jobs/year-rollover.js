@@ -296,6 +296,11 @@ async function runYearRolloverBody(client, config, { force = false, now = null }
     throw e;
   }
 
+  // Vollständig zugeordnete, nur nicht mit `fertig` abgeschlossene Listen
+  // zählen trotzdem (vorher verfielen sie kommentarlos). Nur unfertige Listen
+  // (offene Suche, Namensvettern, Namen ohne Artikel) verfallen.
+  const autoFinalized = autoFinalizeCompleteDrafts(announced);
+
   let res;
   try {
     res = db.activateAnnouncedSeason();
@@ -307,6 +312,7 @@ async function runYearRolloverBody(client, config, { force = false, now = null }
   // Archivierte Saison merken, bevor die Bilanz gepostet wird: schlägt der Post
   // fehl, holt der nächste Lauf ihn nach.
   rememberPending(res.archived.id);
+  await tellAutoFinalized(client, config, res.activated, autoFinalized).catch(() => {});
   await reportUnfinishedDrafts(client, config, res.activated).catch((e) =>
     logError(client, config, e, { where: "year-rollover unfinished drafts" }).catch(() => {})
   );
@@ -390,6 +396,49 @@ async function runYearRolloverBody(client, config, { force = false, now = null }
  * Nach dem Wechsel: Wer hatte eine Liste, aber nie `fertig` gesagt? Diese
  * Namen zählen nicht. Spieler und Admin erfahren es, statt dass es still passiert.
  */
+function autoFinalizeCompleteDrafts(season) {
+  const d = db.getDb();
+  const drafts = d
+    .prepare(
+      `SELECT d.id, d.player_id, p.discord_user_id, p.display_name FROM pick_drafts d
+       JOIN players p ON p.id = d.player_id
+       WHERE d.season_id = ? AND d.status != 'finalized'`
+    )
+    .all(season.id);
+  const done = [];
+  for (const dr of drafts) {
+    const entries = db.listDraftEntries(dr.id);
+    if (!entries.length || entries.some((e) => e.link_status !== "linked")) continue;
+    try {
+      const r = db.finalizeDraft(dr.player_id, season.id);
+      if (!r.blocked && !r.locked) done.push({ ...dr, added: r.added });
+    } catch (e) {
+      console.error("[year-rollover] auto-finalize", dr.display_name, e.message);
+    }
+  }
+  return done;
+}
+
+async function tellAutoFinalized(client, config, season, rows) {
+  if (!rows?.length) return;
+  for (const r of rows) {
+    try {
+      const user = await client.users.fetch(String(r.discord_user_id));
+      await user.send({
+        content: `Die Saison ${season.year} hat begonnen. Deine Liste war nicht mit \`fertig\` abgeschlossen, aber vollständig zugeordnet — ich hab sie für dich abgeschlossen (${r.added} Tipps). Viel Glück!`,
+        ...mentionOpts(),
+      });
+    } catch {
+      /* DMs zu */
+    }
+  }
+  await logEvent(client, config, {
+    kind: "season-auto-finalized",
+    summary: `Saison ${season.year}: automatisch abgeschlossen – ${rows.map((r) => `${safeName(r.display_name)} (${r.added})`).join(", ")}`,
+    userId: config.adminId,
+  }).catch(() => {});
+}
+
 async function reportUnfinishedDrafts(client, config, season) {
   const rows = db
     .getDb()
@@ -430,7 +479,7 @@ async function reportUnfinishedDrafts(client, config, season) {
     try {
       const user = await client.users.fetch(String(r.discord_user_id));
       await user.send({
-        content: `Die Saison ${season.year} hat begonnen. Deine Liste (${r.entries} Namen) war nicht mit \`fertig\` abgeschlossen und zählt deshalb leider nicht. Wenn das ein Versehen war, sprich den Admin an.`,
+        content: `Die Saison ${season.year} hat begonnen. Deine Liste (${r.entries} Namen) war nicht abgeschlossen und nicht vollständig zugeordnet (offene Suche, Namensvettern oder Namen ohne Artikel) — sie zählt deshalb leider nicht. Wenn das ein Versehen war, sprich den Admin an.`,
         ...mentionOpts(),
       });
     } catch {
@@ -947,6 +996,7 @@ module.exports = {
   formatSeasonReviewText,
   remindAdminToAnnounce,
   remindUnfinalizedDrafts,
+  autoFinalizeCompleteDrafts,
   createNextSeasonChannel,
   withChannelNameLock,
   nextYear,

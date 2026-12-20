@@ -1,4 +1,4 @@
-const { listRestoreCandidates, restorePackage } = require("../../backup");
+const { listRestoreCandidates, listRecentBackups, restorePackage } = require("../../backup");
 const { exclusive } = require("../../jobs/exclusive");
 const { usageReply } = require("../usage");
 
@@ -69,6 +69,11 @@ const cmd = {
           "",
           "**restore/** Inhalt:",
           names,
+          "",
+          "**Neueste Backups** (direkt verwendbar):",
+          listRecentBackups(ctx.config)
+            .map((f) => `• \`${f.name}\` (${new Date(f.mtime).toISOString().slice(0, 16).replace("T", " ")}, ${Math.round(f.size / 1024)} KB)`)
+            .join("\n") || "_keine_",
         ].join("\n")
       );
       return;

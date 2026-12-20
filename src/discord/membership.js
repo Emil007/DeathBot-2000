@@ -101,7 +101,7 @@ function participationSentence(part) {
     case "unavailable":
       return "Discord ist gerade nicht erreichbar. Ich habe die Zeile behalten und versuche sie beim nächsten Mal.";
     case "not-member":
-      return "Keine Sicht auf den Anmeldekanal, keine Tipps. Eine DM ersetzt die Sicht nicht.";
+      return "Du bist (noch) nicht für die Saison freigeschaltet: Mitspielen kann, wer den Anmeldekanal im Server sieht. Frag den Admin.";
     default:
       return "Die Anmeldung ist noch nicht offen. Sobald sie aufgeht, schreibst du die Namen hierher.";
   }
