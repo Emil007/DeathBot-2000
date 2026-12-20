@@ -23,7 +23,9 @@ const cmd = {
   async run(ctx, args, msg) {
     const season = db.getAnnouncedSeason();
     if (!season) {
-      await msg.reply({ content: "Keine angekündigte Saison. Erst `/announce-season`.", ...mentionOpts() });
+      // Nach dem Saisonstart: wenigstens Tipps pro Spieler und fehlende Alter
+      // der laufenden Saison zeigen (/status verweist bei fehlendem Alter hierher).
+      await msg.reply({ content: runningOverview(), ...mentionOpts() });
       return;
     }
     const rows = draftOverview(season.id);
@@ -97,6 +99,36 @@ function reminderText(season, row, prefix) {
     `Start ist am **${season.start_date}**. Schick mir hier einfach Namen (einer pro Zeile) und schreib am Ende \`fertig\`.`,
     `Deine aktuelle Liste siehst du mit \`${prefix}liste\`.`,
   ].join("\n");
+}
+
+function runningOverview() {
+  const active = db.getActiveSeason();
+  const d = db.getDb();
+  const rows = d
+    .prepare(
+      `SELECT p.display_name, COUNT(k.celeb_id) AS n
+       FROM players p JOIN picks k ON k.player_id = p.id AND k.season_id = ?
+       GROUP BY p.id ORDER BY p.display_name COLLATE NOCASE`
+    )
+    .all(active.id);
+  const lines = [
+    `Keine angekündigte Saison — Stand der laufenden Saison ${active.year}:`,
+    "",
+    ...(rows.length
+      ? rows.map((r) => `• **${sanitizeDisplayName(r.display_name)}** — ${r.n} Tipps`)
+      : ["(noch keine Tipps)"]),
+  ];
+  const noAge = require("./alter").picksWithoutAge();
+  if (noAge.length) {
+    lines.push(
+      "",
+      `⚠️ **Ohne Alter (Treffer = 0 Punkte):** ${noAge
+        .map((r) => `${sanitizeDisplayName(r.name)} (${r.year})`)
+        .join(", ")} → \`/alter\``
+    );
+  }
+  lines.push("", "Für die nächste Saison erst `/announce-season`.");
+  return lines.join("\n");
 }
 
 module.exports = cmd;

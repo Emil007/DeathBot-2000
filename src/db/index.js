@@ -470,9 +470,11 @@ function findCelebByWikidataId(qid) {
 
 function enqueueReview(celebId, proposal, { seasonId } = {}) {
   const celeb = db.prepare("SELECT * FROM celebs WHERE id = ?").get(celebId);
-  // Running-Celeb-Schutz: bestätigte oder in der aktiven (running) Saison
-  // gepickte Celebs werden nicht entvalidiert und nicht eingereiht.
-  if (celeb && (celeb.wiki_confirmed === 1 || celebHasRunningPick(celebId))) {
+  // Schutz: bestätigte Celebs werden nicht entvalidiert und nicht eingereiht.
+  // Unbestätigte mit Pick in der laufenden Saison dürfen in die Queue (z.B.
+  // Reviews, die über den Saisonwechsel offen geblieben sind) — ihre Flags
+  // bleiben unten unangetastet.
+  if (celeb && celeb.wiki_confirmed === 1) {
     return { queued: false, reason: "running-celeb" };
   }
   const candidatesJson = proposal?.candidates
@@ -668,6 +670,7 @@ function mergeCelebs(canonicalId, duplicateId) {
     // Prefer keeping EN wiki / QID from either side
     const can = db.prepare("SELECT * FROM celebs WHERE id = ?").get(canonicalId);
     const other = db.prepare("SELECT * FROM celebs WHERE id = ?").get(duplicateId);
+    if (!other) db.prepare(`DELETE FROM celebs WHERE id = ?`).run(duplicateId);
     if (other) {
       const wikidataId = can.wikidata_id || other.wikidata_id;
       let wikiUrl = can.wiki_url;
@@ -680,6 +683,9 @@ function mergeCelebs(canonicalId, duplicateId) {
       } else if (other.wiki_url_norm?.startsWith("de:") && !wikiDe) {
         wikiDe = other.wiki_url;
       }
+      // Erst die Dublette löschen: wikidata_id und wiki_url_norm sind UNIQUE,
+      // das Kopieren davor würde mit "UNIQUE constraint failed" abbrechen.
+      db.prepare(`DELETE FROM celebs WHERE id = ?`).run(duplicateId);
       db.prepare(
         `UPDATE celebs SET
            wikidata_id = COALESCE(?, wikidata_id),
@@ -689,13 +695,18 @@ function mergeCelebs(canonicalId, duplicateId) {
          WHERE id = ?`
       ).run(wikidataId, wikiUrl, wikiNorm, wikiDe, canonicalId);
     }
-    db.prepare(`DELETE FROM celebs WHERE id = ?`).run(duplicateId);
   });
   tx();
   return canonicalId;
 }
 
-function applyWikiConfirm(celebId, { wikiUrl, wikiNorm, wikiUrlDe, wikidataId, age, manualOnly }) {
+// replaceIdentity (nur /relink): der Celeb war mit der FALSCHEN Person
+// verknüpft. Dann gelten QID und DE-Link des neuen Artikels — auch wenn er
+// keine hat —, statt die Werte der falschen Person per COALESCE zu behalten.
+function applyWikiConfirm(
+  celebId,
+  { wikiUrl, wikiNorm, wikiUrlDe, wikidataId, age, manualOnly, replaceIdentity = false }
+) {
   // R2-1/F4: announced-Eigenschaft des EINGEHENDEN (2027er) Celebs VOR dem
   // Merge einfrieren — der Merge löscht dessen Queue-Zeile, und nach dem
   // Merge zeigt celebId auf den kanonischen (2026er) Celeb ohne announced-Queue.
@@ -797,6 +808,7 @@ function applyWikiConfirm(celebId, { wikiUrl, wikiNorm, wikiUrlDe, wikidataId, a
            wikidata_id = COALESCE(?, wikidata_id)
          WHERE id = ?`
       ).run(finalUrl, finalNorm, finalDe, wikidataId || null, celebId);
+      if (replaceIdentity) resetIdentity(celebId, wikiNorm, wikiUrl, wikiUrlDe, wikidataId);
       // R2-3/F15: Confirm allein (ohne Alter-Button) muss das Alter trotzdem
       // an picks.age_at_pick bringen — sonst bleibt der Dezember-Score 0.
       // COALESCE fill-if-empty: ein bewusst per Alter-Button gepflegtes Alter
@@ -832,11 +844,22 @@ function applyWikiConfirm(celebId, { wikiUrl, wikiNorm, wikiUrlDe, wikidataId, a
         age ?? null,
         celebId
       );
+      if (replaceIdentity) resetIdentity(celebId, wikiNorm, wikiUrl, wikiUrlDe, wikidataId);
     }
   }
   markReviewStatus(celebId, "done");
   clearUrlWaitForCeleb(celebId);
   return db.prepare("SELECT * FROM celebs WHERE id = ?").get(celebId);
+}
+
+function resetIdentity(celebId, wikiNorm, wikiUrl, wikiUrlDe, wikidataId) {
+  const de = wikiNorm?.startsWith("de:") ? wikiUrl : wikiUrlDe || null;
+  const enOrDe = wikiNorm?.startsWith("de:") && !wikiUrlDe ? wikiUrl : null;
+  db.prepare(
+    `UPDATE celebs SET wikidata_id = ?, wiki_url_de = ?,
+       wiki_url = COALESCE(?, wiki_url), wiki_url_norm = COALESCE(?, wiki_url_norm)
+     WHERE id = ?`
+  ).run(wikidataId || null, de, enOrDe, enOrDe ? wikiNorm : null, celebId);
 }
 
 function clearUrlWaitForCeleb(celebId) {

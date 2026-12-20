@@ -90,6 +90,7 @@ const cmd = {
         wikidataId: proposal.qid || null,
         age: proposal.proposedAge ?? celeb.age_at_pick,
         manualOnly: false,
+        replaceIdentity: true,
       });
     } catch (e) {
       await msg.reply(`Relink fehlgeschlagen: ${e.message}`);

@@ -401,6 +401,29 @@ async function reportUnfinishedDrafts(client, config, season) {
     )
     .all(season.id)
     .filter((r) => r.entries > 0);
+  // Wer letzte Saison mitgespielt und jetzt gar keine Liste hat: nur Info an den Admin.
+  const missing = db
+    .getDb()
+    .prepare(
+      `SELECT DISTINCT p.display_name FROM players p
+       JOIN picks k ON k.player_id = p.id
+       JOIN seasons s ON s.id = k.season_id AND s.year = ?
+       WHERE NOT EXISTS (SELECT 1 FROM picks x WHERE x.player_id = p.id AND x.season_id = ?)
+         AND NOT EXISTS (SELECT 1 FROM pick_drafts d WHERE d.player_id = p.id AND d.season_id = ?)`
+    )
+    .all(Number(season.year) - 1, season.id, season.id);
+  if (missing.length) {
+    const names = missing.map((r) => safeName(r.display_name)).join(", ");
+    try {
+      const admin = await client.users.fetch(String(config.adminId));
+      await admin.send({
+        content: `ℹ️ Saison ${season.year} gestartet. Ohne Liste (letzte Saison noch dabei): ${names}`,
+        ...mentionOpts(),
+      });
+    } catch {
+      /* egal */
+    }
+  }
   if (!rows.length) return 0;
   for (const r of rows) {
     if (!r.discord_user_id) continue;
@@ -750,12 +773,19 @@ async function remindUnfinalizedDrafts(client, config, now = null) {
     db
       .getDb()
       .prepare(
-        `SELECT p.discord_user_id AS user_id, d.season_id AS season_id
-         FROM pick_drafts d
-         INNER JOIN players p ON p.id = d.player_id
-         WHERE d.season_id = ? AND d.status != 'finalized' AND p.discord_user_id IS NOT NULL`
+        // Offene Entwürfe UND Spieler der laufenden Saison ohne jeden Entwurf
+        // (sonst erfährt, wer noch gar nichts geschickt hat, nie vom Start).
+        `SELECT p.discord_user_id AS user_id, ? AS season_id, d.id AS draft_id
+         FROM players p
+         LEFT JOIN pick_drafts d ON d.player_id = p.id AND d.season_id = ?
+         WHERE p.discord_user_id IS NOT NULL AND p.discord_user_id != ''
+           AND (
+             (d.id IS NOT NULL AND d.status != 'finalized')
+             OR (d.id IS NULL AND EXISTS (
+               SELECT 1 FROM picks k WHERE k.player_id = p.id AND k.season_id = ?))
+           )`
       )
-      .all(announced.id) || [];
+      .all(announced.id, announced.id, db.getActiveSeason()?.id ?? -1) || [];
 
   let reminded = 0;
   const activeBefore = db.getActiveSeason()?.id;
@@ -772,7 +802,9 @@ async function remindUnfinalizedDrafts(client, config, now = null) {
       if (!dm?.send) throw new Error("draft reminder: DM nicht sendbar");
       const msg = await dm.send({
         content:
-          daysBefore === 1
+          row.draft_id == null
+            ? `⏰ ${daysBefore === 1 ? "Morgen" : `In ${daysBefore} Tagen (${announced.start_date})`} startet die Saison ${announced.year} und du hast noch keine Tipps abgegeben. Schick mir hier einfach Namen (einer pro Zeile) und schreib am Ende \`fertig\`.`
+            : daysBefore === 1
             ? `⏰ Morgen startet die Saison ${announced.year} und deine Liste ist noch nicht abgeschlossen. Schreib mir \`fertig\`, sonst zählt sie nicht.`
             : `⏰ In ${daysBefore} Tagen (${announced.start_date}) startet die Saison ${announced.year}. Deine Liste ist noch nicht abgeschlossen: schreib mir \`fertig\`, sonst zählt sie nicht.`,
         ...mentionOpts(),

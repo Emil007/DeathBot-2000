@@ -86,7 +86,9 @@ const cmd = {
       ctx.client,
       ctx.config,
       { celeb, entry, wikiAge: celeb.age_at_pick },
-      { announce: live, confirmed: !live, source: "manual" }
+      // Manuell gesetzt = bestätigt: sonst nimmt der Nacht-Abgleich den Tod
+      // wieder zurück, wenn er (noch) auf keiner Wikipedia-Liste steht.
+      { announce: live, confirmed: true, source: "manual" }
     );
     const name = sanitizeDisplayName(celeb.name);
     if (result?.skipped) {

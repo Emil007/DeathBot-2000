@@ -193,6 +193,9 @@ function pointsLine(age, score, diedAt, startDate) {
     return "Alter unbekannt.";
   }
   if (isBeforeSeason(diedAt, startDate)) return "Vor dem Saisonstart → 0 Punkte.";
+  // Score 0 bei bekanntem Alter heißt: niemand hat gepunktet — dann keine
+  // Formelzeile „Punkte 0 (=100−Alter)", die rechnerisch falsch aussieht.
+  if (!Number(score)) return `Alter (Pool-Start): **${age}** → keine Punkte vergeben.`;
   return `Alter (Pool-Start): **${age}** → Punkte **${score}** (=100−Alter). Jünger war profitabler.`;
 }
 
@@ -211,7 +214,11 @@ async function deliverDeathpoolCard(
   const channelId = db.resolveDeathpoolChannel(config);
   const channel = await requireTextChannel(client, channelId, config, "deathpool");
   const season = scoredSeason || db.getActiveSeason();
-  const lateYear = scoredSeason && !scoredSeason.active ? scoredSeason.year : null;
+  // „Nachtrag" nur, wenn in der alten Saison wirklich jemand gepunktet hat.
+  const lateYear =
+    scoredSeason && !scoredSeason.active && Array.isArray(awards) && awards.length
+      ? scoredSeason.year
+      : null;
   const safeName = sanitizeDisplayName(celeb.name);
   const awardList = Array.isArray(awards) ? awards : [];
   const winnerNames = awardList
