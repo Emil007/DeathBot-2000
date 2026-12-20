@@ -1131,7 +1131,7 @@ function setDraftEntryLinked(entryId, opts = {}, clearIdentity = false) {
        wiki_url = COALESCE(?, wiki_url),
        wiki_norm = CASE WHEN ? = 1 THEN NULL ELSE COALESCE(?, wiki_norm) END,
        qid = CASE WHEN ? = 1 THEN NULL WHEN ? = 1 THEN ? ELSE qid END,
-       proposed_age = COALESCE(?, proposed_age),
+       proposed_age = CASE WHEN ? = 1 THEN ? ELSE proposed_age END,
        candidates_json = ?,
        link_status = COALESCE(?, link_status),
        resolved_name = CASE WHEN ? = 1 THEN NULL WHEN ? = 1 THEN ? ELSE resolved_name END
@@ -1143,6 +1143,9 @@ function setDraftEntryLinked(entryId, opts = {}, clearIdentity = false) {
     wipe ? 1 : 0,
     hasQid ? 1 : 0,
     qid ?? null,
+    // Alter gehört zur Person: bei neuer Zuordnung ersetzen (auch durch null),
+    // sonst bliebe das Alter der vorher verknüpften, falschen Person stehen.
+    proposedAge !== undefined ? 1 : 0,
     proposedAge ?? null,
     candidatesJson ?? null,
     linkStatus ?? null,
@@ -1556,7 +1559,18 @@ function applyDeath(celebId, opts = {}) {
     // will, bestätigt vorher über /review. MASTERPLAN Z.864: Announced-Treffer
     // mit exclude_from_auto=1 buchen NIE — nur die bestehende Pre-Start-Warnung
     // nutzt bereits vorhandene died_at-Zeilen.
-    if (celeb.wiki_confirmed !== 1 || celeb.exclude_from_auto === 1) {
+    // allowExcluded (nur Vor-Start-Prüfung der angekündigten Saison) greift
+    // nur, wenn der Promi in der laufenden Saison nicht getippt ist; ein
+    // bewusstes /exclude auf einen laufenden Tipp bleibt damit wirksam.
+    const excludedHere =
+      celeb.exclude_from_auto === 1 &&
+      !(
+        o.allowExcluded &&
+        !db
+          .prepare("SELECT 1 FROM picks WHERE celeb_id = ? AND season_id = (SELECT id FROM seasons WHERE active = 1)")
+          .get(cid)
+      );
+    if (celeb.wiki_confirmed !== 1 || excludedHere) {
       return {
         skipped: true,
         reason: celeb.wiki_confirmed !== 1 ? "unconfirmed" : "exclude_from_auto",

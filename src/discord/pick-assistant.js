@@ -724,6 +724,11 @@ async function tryConsumePickMessage(ctx, msg) {
     return false;
   }
 
+  // Präfix-Befehle (!liste, !help, !alter …) sind keine Tipps: immer zum
+  // Befehls-Dispatcher durchlassen, auch nach Saisonstart oder ohne Anmeldung.
+  const prefix = (ctx.config && ctx.config.prefix) || "!";
+  if (String(msg.content || "").trim().startsWith(prefix)) return false;
+
   const part = await membership.canParticipate(ctx.client, ctx.config, msg.author.id);
   if (!part.ok) return denyParticipation(ctx, msg, part);
   const season = part.season;

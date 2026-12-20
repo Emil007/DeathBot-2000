@@ -129,25 +129,37 @@ test("F14c: category hit without a death-list entry marks announced celeb dead �
     fakeClient,
     { userAgent: "test" },
     { celeb: mine.celeb, entry: mine.entry, wikiAge: mine.age },
-    { announce: false, confirmed: false, source: "announced-prestart" }
+    { announce: false, confirmed: false, source: "announced-prestart", allowExcluded: true }
   );
-  // Spec MASTERPLAN Z.864: Announced-Treffer mit exclude_from_auto=1 buchen
-  // NIE — applyDeath ist eine harte Sperre für alle Quellen. Der Sweep findet
-  // den Celeb, aber processDeathpoolHit lässt ihn UNGEBUCHT (is_alive bleibt 1,
-  // kein Award, keine Punkte). Die Pre-Start-Warnung läuft ausschließlich über
-  // bereits vorhandene died_at-Zeilen (bestätigte Celebs), nicht über diesen Pfad.
-  assert.strictEqual(result.celeb.is_alive, 1, "exclude_from_auto=1 announced hit must NOT book");
-  assert.strictEqual(result.awards.length, 0, "exclude hit awards nothing");
-  assert.strictEqual(result.score, 0, "exclude hit scores nothing");
-
-  // Kontrolle: der Celeb bleibt für die bestehende Pre-Start-Warnung verfügbar,
-  // wenn er auf anderem Wege (bestätigt, exclude=0) eine died_at-Zeile bekäme.
-  // Hier ist er nicht gebucht → keine Warnzeile aus diesem Pfad.
+  // Der Promi steht nur auf einer Liste der angekündigten Saison (deshalb
+  // exclude_from_auto=1 für die laufende Saison). Sein Tod vor dem Start muss
+  // trotzdem gebucht werden: als tot markiert, keine Punkte, aber warnbar,
+  // damit der Spieler Ersatz schicken kann.
+  assert.strictEqual(result.celeb.is_alive, 0, "announced-only celeb is marked dead before the start");
+  assert.strictEqual(result.awards.length, 0, "no points in the running season");
   const rows = db.getAnnouncedPreStartDeathsUnwarned(season.id);
   assert.ok(
-    !rows.some((r) => r.celeb_id === cid),
-    "unbooked exclude celeb must not be warnable via pick_death_warnings"
+    rows.some((r) => r.celeb_id === cid),
+    "the player gets a pre-start warning and can send a replacement"
   );
+});
+
+test("a deliberate /exclude on a running-season pick still blocks the pre-start path", async () => {
+  const season = db.getAnnouncedSeason();
+  const active = db.getActiveSeason();
+  const cid = db
+    .getDb()
+    .prepare(
+      `INSERT INTO celebs (name, name_key, age_at_pick, is_alive, wiki_confirmed, exclude_from_auto, wiki_url)
+       VALUES ('Excluded Runner', 'excluded runner', 60, 1, 1, 1, 'https://en.wikipedia.org/wiki/Excluded_Runner')`
+    )
+    .run().lastInsertRowid;
+  const pid = db.upsertPlayer({ displayName: "Runner Fan", discordUserId: "777001" }).id;
+  db.getDb().prepare("INSERT INTO picks (player_id, celeb_id, season_id) VALUES (?, ?, ?)").run(pid, cid, active.id);
+  db.getDb().prepare("INSERT INTO picks (player_id, celeb_id, season_id) VALUES (?, ?, ?)").run(pid, cid, season.id);
+  const r = db.applyDeath(cid, { source: "announced-prestart", allowExcluded: true, diedAt: "2026-12-20" });
+  assert.strictEqual(r.skipped, true);
+  assert.strictEqual(db.getDb().prepare("SELECT is_alive FROM celebs WHERE id = ?").get(cid).is_alive, 1);
 });
 
 test("F24: category-year before running season → 0 points + warnable, no awards, no active pick points", async () => {

@@ -53,6 +53,8 @@ function client(extra = {}) {
 }
 
 function insertCeleb(fields) {
+  const { noPick, ...rest } = fields || {};
+  fields = rest;
   const row = {
     name: "Celeb",
     name_key: "celeb" + Math.random().toString(16).slice(2),
@@ -65,7 +67,7 @@ function insertCeleb(fields) {
     death_detected_at: null,
     ...fields,
   };
-  return db
+  const id = db
     .getDb()
     .prepare(
       `INSERT INTO celebs (
@@ -77,6 +79,17 @@ function insertCeleb(fields) {
        )`
     )
     .run(row).lastInsertRowid;
+  if (!noPick) addTestPick(id);
+  return id;
+}
+
+// Im echten Betrieb gehören Pool-Promis zu einem Tipp; ohne Tipp gibt es keine Treffer-Karte.
+function addTestPick(celebId) {
+  const d = db.getDb();
+  const p = d.prepare("SELECT id FROM players WHERE discord_user_id = 'test-picker'").get()
+    || { id: d.prepare("INSERT INTO players (display_name, discord_user_id, base_points) VALUES ('Picker', 'test-picker', 0)").run().lastInsertRowid };
+  const season = db.getActiveSeason();
+  d.prepare("INSERT OR IGNORE INTO picks (player_id, celeb_id, season_id) VALUES (?, ?, ?)").run(p.id, celebId, season.id);
 }
 
 describe("poll orchestration", { concurrency: false }, () => {
@@ -202,6 +215,7 @@ describe("poll orchestration", { concurrency: false }, () => {
       wiki_confirmed: 0,
       exclude_from_auto: 1,
       wiki_url: "https://en.wikipedia.org/wiki/Zqx_Unconfirmed_Announced",
+      noPick: true,
     });
     db.getDb()
       .prepare("INSERT INTO picks (player_id, celeb_id, season_id) VALUES (?, ?, ?)")
@@ -212,6 +226,7 @@ describe("poll orchestration", { concurrency: false }, () => {
       wiki_confirmed: 1,
       exclude_from_auto: 1,
       wiki_url: "https://en.wikipedia.org/wiki/Zqx_Excluded_Confirmed",
+      noPick: true,
     });
     db.getDb()
       .prepare("INSERT INTO picks (player_id, celeb_id, season_id) VALUES (?, ?, ?)")
@@ -245,7 +260,9 @@ describe("poll orchestration", { concurrency: false }, () => {
     try {
       await runWikiPoll(client(), config, { mode: "nightly" });
       assert.ok(!applies.includes(id), "unconfirmed announced hit must not book");
-      assert.ok(!applies.includes(excludedId), "exclude_from_auto announced hit must not book");
+      // Bestätigter Promi, der nur auf einer Liste der angekündigten Saison steht:
+      // trägt exclude_from_auto, sein Vor-Start-Tod wird trotzdem gebucht (warnbar).
+      assert.ok(applies.includes(excludedId), "announced-only confirmed celeb must be booked before the start");
       const row = db.getDb().prepare("SELECT is_alive FROM celebs WHERE id = ?").get(id);
       assert.strictEqual(row.is_alive, 1);
     } finally {

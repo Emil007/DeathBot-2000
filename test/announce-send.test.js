@@ -102,6 +102,14 @@ function insertCeleb(name, extra = {}) {
       extra.exclude === undefined ? 0 : extra.exclude,
       extra.diedAt || null
     );
+  if (!extra.noPick) {
+    // Im echten Betrieb gehören Pool-Promis zu einem Tipp; ohne Tipp keine Karte.
+    const d = db.getDb();
+    const p =
+      d.prepare("SELECT id FROM players WHERE discord_user_id = 'test-picker'").get() ||
+      { id: d.prepare("INSERT INTO players (display_name, discord_user_id, base_points) VALUES ('Picker', 'test-picker', 0)").run().lastInsertRowid };
+    d.prepare("INSERT OR IGNORE INTO picks (player_id, celeb_id, season_id) VALUES (?, ?, ?)").run(p.id, info.lastInsertRowid, db.getActiveSeason().id);
+  }
   return db.getDb().prepare("SELECT * FROM celebs WHERE id = ?").get(info.lastInsertRowid);
 }
 
@@ -220,7 +228,7 @@ test("unknown age says Alter unbekannt and omits the formula", async () => {
   // Zusatz, da der echte Wert aus der Buchung kommt (age_at_pick), nicht fix 0 ist.
   assert.doesNotMatch(details, /0 Punkte\./);
   assert.doesNotMatch(details, FORMULA);
-  assert.match(fieldOf(sent[0], "Deathpool"), /Keiner hatte diesen Namen/);
+  assert.match(fieldOf(sent[0], "Deathpool"), /\+0/);
 });
 
 test("in-season hit with a known age shows the formula only on that card", async () => {

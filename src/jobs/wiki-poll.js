@@ -1124,15 +1124,17 @@ async function runWikiPollInner(client, config, { mode = "live" } = {}) {
     await yieldEvery(i);
     const m = announcedMerged[i];
     if (Number(m.celeb.is_alive) !== 1) continue;
-    // Unbestätigt oder aus dem Auto-Pool: nichts buchen. Die Pre-Start-Warnung
-    // läuft danach über die bestehenden died_at-Zeilen.
-    if (!canAutoBook(m.celeb)) continue;
+    // Unbestätigt: nichts buchen. exclude_from_auto ist hier KEIN Hindernis:
+    // Tipps, die nur auf Listen der angekündigten Saison stehen, tragen das
+    // Flag (sie sollen in der laufenden Saison keine Treffer auslösen), müssen
+    // aber vor dem Start erkannt werden, damit der Spieler Ersatz schicken kann.
+    if (Number(m.celeb.wiki_confirmed) !== 1) continue;
     try {
       await announce.processDeathpoolHit(
         client,
         config,
         { celeb: m.celeb, entry: m.entry, wikiAge: m.age },
-        { announce: false, confirmed: false, source: "announced-prestart" }
+        { announce: false, confirmed: false, source: "announced-prestart", allowExcluded: true }
       );
       announcedBooked.push(m);
     } catch (err) {

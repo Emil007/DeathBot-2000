@@ -285,11 +285,23 @@ async function deliverDeathpoolCard(
  * applyDeath läuft nur, solange is_alive noch 1 ist. skipped: nichts senden, nicht werfen.
  * Der Stempel folgt erst dem erfolgreichen Send.
  */
+/** Hat irgendwer den Promi in der laufenden oder angekündigten Saison getippt? */
+function pickedInOpenSeasons(celebId) {
+  const ids = [db.getActiveSeason()?.id, db.getAnnouncedSeason()?.id].filter((v) => v != null);
+  if (!ids.length) return false;
+  return Boolean(
+    db
+      .getDb()
+      .prepare(`SELECT 1 FROM picks WHERE celeb_id = ? AND season_id IN (${ids.map(() => "?").join(",")}) LIMIT 1`)
+      .get(celebId, ...ids)
+  );
+}
+
 async function processDeathpoolHit(
   client,
   config,
   { celeb, entry, wikiAge },
-  { announce = true, confirmed = false, source = "wiki" } = {}
+  { announce = true, confirmed = false, source = "wiki", allowExcluded = false } = {}
 ) {
   const fresh = readCeleb(celeb?.id) || celeb;
   const diedAt = entryDeathDateIso(entry) || detectionDay(config);
@@ -308,8 +320,14 @@ async function processDeathpoolHit(
     source,
     diedAt,
     wikiUrl: entry?.url || null,
+    allowExcluded,
   });
   if (result?.skipped || !announce) return result;
+  // Niemand hatte den Promi getippt (z.B. ein Vorjahres-Tipp im neuen Jahr):
+  // als tot markiert, aber keine Treffer-Karte im Deathpool-Kanal.
+  if (!result?.awards?.length && !pickedInOpenSeasons(celeb.id)) {
+    return { ...result, announced: false, noPickers: true };
+  }
 
   await deliverDeathpoolCard(client, config, {
     celeb: result.celeb || fresh,

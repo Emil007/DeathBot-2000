@@ -102,6 +102,10 @@ const cmd = {
       await say(msg, `Erledigt (Setup, ohne Channel-Ping): ${name}`);
       return;
     }
+    if (result?.noPickers) {
+      await say(msg, `${name} als tot markiert. Niemand hatte ihn in dieser Saison getippt, daher keine Karte.`);
+      return;
+    }
     if (result?.announced) {
       await say(msg, `Erledigt (live angekündigt): ${name}`);
       return;
