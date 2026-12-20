@@ -203,7 +203,18 @@ async function scrapeUrl(client, url, lang = "en") {
   // 429/5xx/Timeout ist „unavailable", nie „nicht auf der Todesliste".
   // HTTP-/Netzwerk-Fehler propagieren (scrapeLangRetry retried + loggt);
   // nur echte Parse-Probleme liefern hier eine leere Liste.
-  const response = await client.get(url);
+  let response;
+  try {
+    response = await client.get(url);
+  } catch (e) {
+    // Eine Seite, die es (noch) nicht gibt, z.B. die neue Jahresseite in den
+    // ersten Stunden des Jahres: überspringen statt den ganzen Poll abzubrechen.
+    if (e?.response?.status === 404) {
+      console.warn("[wiki-en] page missing (404), skipped", url);
+      return [];
+    }
+    throw e;
+  }
   try {
     return extractEntriesFromHtml(response.data, lang, url);
   } catch (e) {
@@ -259,6 +270,9 @@ async function scrapeEn(userAgent, opts = {}) {
   } else {
     // finished months: Jan..previous month standalone pages
     for (let i = 0; i < monthIndex; i++) urls.push(monthUrl(year, i));
+    // Im Januar gehört der Dezember des Vorjahres dazu: sonst gelten
+    // Silvester-Tode im Nacht-Scan als verschwunden (Rücknahme, Karten).
+    if (monthIndex === 0) urls.push(monthUrl(prevYear, prevMonth));
   }
 
   const results = [];

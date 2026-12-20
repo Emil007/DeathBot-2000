@@ -367,7 +367,7 @@ test("F27: unknown age on a real hit prints 'Alter unbekannt' (no misleading 0-P
     .prepare("INSERT INTO picks (player_id, celeb_id, season_id) VALUES (?, ?, ?)")
     .run(pid, cid, ann.id);
 
-  mockDeathCategoriesByYear(cid, "https://en.wikipedia.org/wiki/NoAgeCeleb", ann.year);
+  mockDeathCategoriesByYear(cid, "https://en.wikipedia.org/wiki/NoAgeCeleb", ann.year - 1); // Tod im Dezember vor dem Start (ein Tod im neuen Jahr wartet auf den Wechsel)
   const hits = await findAnnouncedDeathsByCategory("test-user-agent", { delayMs: 0 });
   const mine = hits.find((h) => h.celeb.id === cid);
   assert.ok(mine, "category sweep must find no-age celeb");

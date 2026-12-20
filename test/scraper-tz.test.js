@@ -63,7 +63,8 @@ test("scrapeDe at 2027-01-01T00:30Z Vienna requests January, not December", asyn
   const urls = decoded(stub.urls);
   assert.strictEqual(stub.creates(), 1, "one HTTP client for the run");
   assert.ok(urls.some((u) => u.includes("Nekrolog_Januar_2027")), urls.join("\n"));
-  assert.ok(!urls.some((u) => /Dezember/.test(u)), urls.join("\n"));
+  // Dezember 2026 darf als Vormonat dazukommen (Silvester-Tode), aber die
+  // laufende Jahresseite muss 2027 sein, nicht 2026 (sonst Zeitzonenfehler).
   assert.ok(!urls.some((u) => /Nekrolog_2026\b/.test(u)), urls.join("\n"));
 });
 
@@ -77,7 +78,7 @@ test("omitted tz defaults to Europe/Vienna for the same January instant", async 
   await scrapeDe("test-agent", { now: VIENNA_JAN });
   const urls = decoded(de.urls);
   assert.ok(urls.some((u) => u.includes("Nekrolog_Januar_2027")), urls.join("\n"));
-  assert.ok(!urls.some((u) => /Dezember/.test(u)), urls.join("\n"));
+  assert.ok(!urls.some((u) => /Nekrolog_2026\b/.test(u)), urls.join("\n"));
 });
 
 test("00:30 Vienna on 1 Jan 2027 is still the 2027 January lists", async () => {
@@ -90,7 +91,7 @@ test("00:30 Vienna on 1 Jan 2027 is still the 2027 January lists", async () => {
   await scrapeDe("test-agent", { now: VIENNA_MIDNIGHT, tz: "Europe/Vienna" });
   const urls = decoded(de.urls);
   assert.ok(urls.some((u) => u.includes("Nekrolog_Januar_2027")), urls.join("\n"));
-  assert.ok(!urls.some((u) => /Dezember/.test(u)), urls.join("\n"));
+  assert.ok(!urls.some((u) => /Nekrolog_2026\b/.test(u)), urls.join("\n"));
 });
 
 test("opts.tz is honored: Honolulu is still in December 2026 at that instant", async () => {

@@ -92,7 +92,9 @@ const cmd = {
     if (result?.skipped) {
       await say(
         msg,
-        result.reason === "exclude_from_auto"
+        result.reason === "awaiting-rollover"
+          ? `Das Datum liegt schon in der neuen Saison, der Saisonwechsel ist aber noch nicht gelaufen. Erst \`/new-year activate:true\`, dann nochmal \`/kill\`.`
+          : result.reason === "exclude_from_auto"
           ? `${name} ist ausgeschlossen (/exclude). Erst \`/include\`, dann nochmal \`/kill\`.`
           : `${name} ist noch nicht bestätigt. Erst über \`/review\` bestätigen, dann \`/kill\`.`
       );

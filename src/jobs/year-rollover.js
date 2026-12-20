@@ -263,7 +263,11 @@ async function runYearRolloverBody(client, config, { force = false, now = null }
     }
 
     const flagBefore = db.getMeta(REVIEW_KEY);
-    if (isAnnualReviewWindow(today) && flagBefore !== calYear) {
+    // Nur eine Saison bilanzieren, die vor diesem Kalenderjahr begonnen hat.
+    // Wurde die neue Saison schon von Hand aktiviert (z.B. am 31.12. per
+    // /new-year), gäbe es sonst eine leere "Abschlussbilanz" der neuen Saison.
+    const endingSeason = running && Number(running.year) < Number(calYear);
+    if (isAnnualReviewWindow(today) && flagBefore !== calYear && endingSeason) {
       const posted = await postReview(client, config, running, null, null, { live: true });
       if (posted) {
         markReviewPosted(calYear);
@@ -276,7 +280,7 @@ async function runYearRolloverBody(client, config, { force = false, now = null }
         );
       }
     }
-    if (flagBefore === calYear) return { switched: false, reason: "already-done" };
+    if (flagBefore === calYear || !endingSeason) return { switched: false, reason: "already-done" };
     return { switched: false, reason: "no-announced" };
   }
 
@@ -820,6 +824,13 @@ function startupAnnounceReminder(client, config) {
 }
 
 /** Startet den Jahreswechsel-Cron: 1. Januar, 00:00 in config.tz. Wirft nicht. */
+/** Ist eine angekündigte Saison fällig (Starttag erreicht), aber noch nicht aktiv? */
+function rolloverDue(config, now = new Date()) {
+  const announced = db.getAnnouncedSeason();
+  if (!announced?.start_date) return false;
+  return calendarDate(now, config.tz || "Europe/Vienna") >= String(announced.start_date);
+}
+
 function startYearRollover(client, config) {
   const tz = config.tz || "Europe/Vienna";
   const expr = "0 0 1 1 *";
@@ -833,6 +844,21 @@ function startYearRollover(client, config) {
         runYearRollover(client, config).catch((e) => {
           console.error("[year-rollover] failed", e.message);
           logError(client, config, e, { where: "year-rollover cron" });
+        });
+      },
+      { timezone: tz }
+    );
+
+    // Nachversuch: Ist der Starttag der angekündigten Saison erreicht, der
+    // Wechsel aber nicht passiert (Fehler um 00:00, Discord weg), jede Stunde
+    // erneut versuchen. Ohne fällige Saison tut das nichts.
+    cron.schedule(
+      "17 * * * *",
+      () => {
+        if (!rolloverDue(config)) return;
+        runYearRollover(client, config).catch((e) => {
+          console.error("[year-rollover] retry failed", e.message);
+          logError(client, config, e, { where: "year-rollover retry" }).catch(() => {});
         });
       },
       { timezone: tz }
@@ -881,6 +907,7 @@ function startYearRollover(client, config) {
 }
 
 module.exports = {
+  rolloverDue,
   reportUnfinishedDrafts,
   runYearRollover,
   startYearRollover,

@@ -1579,6 +1579,7 @@ function applyDeath(celebId, opts = {}) {
         score: 0,
       };
     }
+
     if (!celeb.is_alive) return { celeb, awards: [], score: 0 };
 
     const season = getActiveSeason();
@@ -1586,6 +1587,15 @@ function applyDeath(celebId, opts = {}) {
     const now = new Date().toISOString();
     // Ohne diedAt: Kalendertag in der gemerkten Zeitzone, nicht UTC-slice.
     const diedAt = o.diedAt ? String(o.diedAt) : calendarDate(new Date(), dbTz);
+
+    // Todesdatum liegt schon in der angekündigten Saison, der Wechsel ist aber
+    // noch nicht gelaufen: nicht der alten Saison gutschreiben und den Promi
+    // noch nicht als tot markieren. Nach dem Wechsel bucht der nächste Poll
+    // den Tod für die richtige Saison.
+    const pendingNext = db.prepare(`SELECT start_date FROM seasons WHERE phase = 'announced' LIMIT 1`).get();
+    if (pendingNext?.start_date && parseCalendarDate(String(diedAt || "")) && String(diedAt) >= String(pendingNext.start_date)) {
+      return { skipped: true, reason: "awaiting-rollover" };
+    }
 
     // F14: seit der Fix vergeht diedAt das echte Wiki-Todesdatum (entry.day/
     // month/year), nicht den Erkennungstag. Ein Tod VOR dem Saisonstart darf

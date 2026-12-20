@@ -181,10 +181,10 @@ test("startYearRollover returns timezone: config.tz and schedules in it", async 
   try {
     const out = yr.startYearRollover({}, { tz: "Europe/Berlin" });
     assert.strictEqual(out.timezone, "Europe/Berlin", "returned timezone is config.tz");
-    assert.strictEqual(scheduled.length, 3, "rollover, announce reminder, draft reminder");
+    assert.strictEqual(scheduled.length, 4, "rollover, rollover retry, announce reminder, draft reminder");
     assert.deepStrictEqual(
       scheduled.map((s) => s.expr),
-      ["0 0 1 1 *", "0 0 1 11,12 *", "0 18 * * *"]
+      ["0 0 1 1 *", "17 * * * *", "0 0 1 11,12 *", "0 18 * * *"]
     );
     assert.ok(scheduled.every((s) => s.opts.timezone === "Europe/Berlin"));
   } finally {
@@ -829,13 +829,13 @@ test("F20: annual review on Vienna Jan 1 (no-announced) posts REAL live totals i
   assert.strictEqual(byName["Cara"].hits, 2);
   assert.strictEqual(live.deaths, 2, "2 echte Tote im Fenster (M3), nicht 3 award rows");
 
-  // runYearRollover am Wiener 01.01. (2025-12-31T23:00:00Z == 2026-01-01 Wien), keine announced-Saison
+  // runYearRollover am Wiener 01.01. des Folgejahres (31.12. 23:00 UTC), keine announced-Saison
   const bucket = [];
   // Kein Env-Fallback mehr: der Deathpool-Zielkanal kommt aus der Saison.
   const runningSeason = db.getActiveSeason();
   db.setSeasonDeathpoolChannel(runningSeason.id, "f20-stored-1");
   const client = { channels: { fetch: async () => makeFakeChannel(bucket) } };
-  const frozen = new Date("2025-12-31T23:00:00Z");
+  const frozen = new Date(`${db.getActiveSeason().year}-12-31T23:00:00Z`);
   const res = await runYearRollover(client, config, { force: false, now: frozen });
   assert.strictEqual(res.switched, false);
   assert.strictEqual(res.reason, "no-announced");
@@ -846,7 +846,11 @@ test("F20: annual review on Vienna Jan 1 (no-announced) posts REAL live totals i
   assert.ok(text.includes("70 Punkte"), "Bruno bonus-only total");
   assert.ok(/💀 \*\*2\*\* Todesfälle/.test(text), "distinct deaths (2), not 3 award rows");
   assert.ok(!text.includes("ist live"), "no live sentence without switch (F03)");
-  assert.strictEqual(db.getMeta("year_rollover_annual_review"), "2026", "flag set for this year");
+  assert.strictEqual(
+    db.getMeta("year_rollover_annual_review"),
+    String(db.getActiveSeason().year + 1),
+    "flag set for the calendar year of the review"
+  );
 
   // Zweiter Lauf am selben Tag: KEIN zweiter Post (Meta-Flag, F20).
   const res2 = await runYearRollover(client, config, { force: false, now: frozen });
@@ -870,7 +874,7 @@ test("F25: postReview no-target logs error and returns false; review not repeate
     },
   };
   const cfg = { ...config, channelLog: "logchan-1", channelDeathpool: "", channelAllDeaths: "" };
-  const frozen = new Date("2025-12-31T23:00:00Z"); // Wiener 01.01.
+  const frozen = new Date(`${db.getActiveSeason().year}-12-31T23:00:00Z`); // Wiener 01.01.
 
   const res = await runYearRollover(client, cfg, { force: false, now: frozen });
   assert.strictEqual(res.switched, false);
